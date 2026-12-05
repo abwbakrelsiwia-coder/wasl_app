@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>WASL | وصل</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="app-container">
+    <!-- الهيدر مع اللوجو في النص -->
+    <header class="app-header">
+      <div class="header-side">
+        <button id="btn-admin-panel" class="btn-outline hidden">لوحة الإدارة</button>
+      </div>
+
+      <div class="brand-center">
+        <div class="brand-emblem">W</div>
+        <div class="brand-text">
+          <span class="brand-en">WASL</span>
+          <span class="brand-sep">|</span>
+          <span class="brand-ar">وصل</span>
+        </div>
+      </div>
+
+      <div class="header-side header-left">
+        <div id="user-header-actions" class="hidden">
+          <button id="btn-logout" class="btn-danger-outline">خروج</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- إشعار Toast -->
+    <div id="toast" class="toast hidden"></div>
+
+    <!-- 1. شاشة تسجيل الدخول والانضمام -->
+    <main id="view-auth" class="view">
+      <p class="subtitle">مجتمع خاص للتحديات والمعرفة والتواصل</p>
+
+      <div class="tabs">
+        <button class="tab-btn active" data-tab="login">تسجيل الدخول</button>
+        <button class="tab-btn" data-tab="join">طلب انضمام</button>
+        <button class="tab-btn" data-tab="track">متابعة الطلب</button>
+      </div>
+
+      <!-- دخول -->
+      <form id="form-login" class="card">
+        <label>اسم المستخدم (Username)</label>
+        <input type="text" id="login-username" placeholder="مثال: abwbakr" required />
+
+        <label>كلمة المرور</label>
+        <input type="password" id="login-password" placeholder="••••••••" required />
+
+        <button type="submit" class="btn-primary">دخول إلى WASL</button>
+      </form>
+
+      <!-- طلب انضمام -->
+      <form id="form-join" class="card hidden">
+        <label>الاسم الكامل</label>
+        <input type="text" id="join-name" required />
+
+        <label>تاريخ الميلاد</label>
+        <input type="date" id="join-dob" required />
+        <small id="age-preview" class="hint"></small>
+
+        <label>البريد الإلكتروني</label>
+        <input type="email" id="join-email" required />
+
+        <label>حساب Instagram</label>
+        <input type="text" id="join-insta" placeholder="@username" />
+
+        <label>حساب Telegram</label>
+        <input type="text" id="join-tele" placeholder="@username" />
+
+        <label>اهتماماتك</label>
+        <input type="text" id="join-interests" placeholder="مثال: برمجة، تصميم، كرة قدم" required />
+
+        <label>اسم المستخدم المطلوب (Username)</label>
+        <div class="input-row">
+          <input type="text" id="join-username" placeholder="بدون مسافات" required />
+          <button type="button" id="btn-suggest-user" class="btn-outline">اقتراح</button>
+        </div>
+
+        <button type="submit" class="btn-primary">إرسال طلب الانضمام</button>
+      </form>
+
+      <!-- متابعة الطلب -->
+      <div id="tab-track" class="card hidden">
+        <label>البريد الإلكتروني أو اسم المستخدم</label>
+        <input type="text" id="track-input" placeholder="أدخل الإيميل أو اليوزر" />
+        <button id="btn-track" class="btn-primary">استعلام</button>
+        <div id="track-result" class="track-box hidden"></div>
+      </div>
+    </main>
+
+    <!-- 2. شاشة تغيير كلمة المرور الإجباري -->
+    <main id="view-force-password" class="view hidden">
+      <form id="form-change-pass" class="card">
+        <h2>تعيين كلمة مرور جديدة</h2>
+        <p class="hint">لأمان حسابك، يجب تغيير كلمة المرور المؤقتة قبل المتابعة.</p>
+        <label>كلمة المرور الجديدة (6 أحرف على الأقل)</label>
+        <input type="password" id="new-password" minlength="6" required />
+        <button type="submit" class="btn-primary">حفظ ومتابعة</button>
+      </form>
+    </main>
+
+    <!-- 3. الصفحة الرئيسية -->
+    <main id="view-home" class="view hidden home-layout">
+      <!-- شريط معلومات العضو -->
+      <div class="user-banner">
+        <div>
+          <h3 id="welcome-name">أهلاً بك</h3>
+          <span id="welcome-stats" class="stats-pill">المستوى 1 • 0 نقطة</span>
+        </div>
+      </div>
+
+      <!-- قسم المنشورات -->
+      <section id="home-posts" class="home-section">
+        <form id="form-post" class="card post-composer">
+          <textarea id="post-content" rows="3" placeholder="شارك فكرة أو صورة مع مجتمع وصل..."></textarea>
+          
+          <!-- معاينة الصورة قبل النشر -->
+          <div id="post-img-preview-box" class="img-preview-box hidden">
+            <img id="post-img-preview" src="" alt="معاينة" />
+            <button type="button" id="btn-remove-img" class="btn-remove-img">✕</button>
+          </div>
+
+          <div class="post-tools">
+            <label for="post-image-input" class="btn-attach">📷 إضافة صورة</label>
+            <input type="file" id="post-image-input" accept="image/*" class="hidden" />
+            <button type="submit" id="btn-publish-post" class="btn-primary btn-sm btn-publish">نشر</button>
+          </div>
+        </form>
+        <div id="posts-list" class="feed-list"></div>
+      </section>
+
+      <!-- قسم التحديات -->
+      <section id="home-challenges" class="home-section hidden">
+        <div id="admin-add-challenge" class="card hidden">
+          <h3 class="section-title">إضافة تحدي جديد (للأدمن)</h3>
+          <form id="form-challenge">
+            <input type="text" id="chal-title" placeholder="عنوان التحدي" required />
+            <textarea id="chal-desc" rows="2" placeholder="تفاصيل التحدي..." style="margin-top:8px;" required></textarea>
+            <input type="number" id="chal-points" placeholder="النقاط (مثال: 50)" min="5" style="margin-top:8px;" required />
+            <button type="submit" class="btn-primary btn-sm">نشر التحدي</button>
+          </form>
+        </div>
+        <div id="challenges-list" class="feed-list"></div>
+      </section>
+
+      <!-- قسم الدردشة الخاصة المشفرة -->
+      <section id="home-chat" class="home-section hidden">
+        <!-- قائمة الأعضاء وطلبات الدردشة -->
+        <div id="chat-users-view">
+          <div class="card">
+            <h3 class="section-title">🔒 الدردشات الخاصة المشفرة</h3>
+            <p class="hint" style="margin-bottom:10px;">اختر عضوًا لإرسال طلب دردشة خاص أو متابعة محادثاتك.</p>
+            <div id="chat-users-list" class="feed-list"></div>
+          </div>
+        </div>
+
+        <!-- نافذة المحادثة الخاصة -->
+        <div id="chat-room-view" class="chat-wrapper card hidden">
+          <div class="chat-room-header">
+            <button type="button" id="btn-close-chat" class="btn-outline">← رجوع</button>
+            <div class="chat-room-title">
+              <strong id="chat-partner-name">العضو</strong>
+              <small class="e2e-badge">🔒 مشفرة تمامًا بين الطرفين</small>
+            </div>
+          </div>
+          <div id="chat-messages" class="chat-messages"></div>
+          <div id="recording-status" class="recording-status hidden">🔴 جاري تسجيل الصوت... اضغط على المايك للإرسال</div>
+          <form id="form-chat" class="chat-form">
+            <button type="button" id="btn-record-voice" class="btn-mic" title="تسجيل رسالة صوتية">🎤</button>
+            <input type="text" id="chat-input" placeholder="اكتب رسالة مشفرة..." autocomplete="off" />
+            <button type="submit" class="btn-primary btn-send">إرسال</button>
+          </form>
+        </div>
+      </section>
+
+      <!-- شريط التنقل السفلي -->
+      <nav class="bottom-nav">
+        <button class="nav-btn active" data-home-tab="posts">
+          <span class="nav-icon">📝</span>
+          <span>المنشورات</span>
+        </button>
+        <button class="nav-btn" data-home-tab="challenges">
+          <span class="nav-icon">🏆</span>
+          <span>التحديات</span>
+        </button>
+        <button class="nav-btn" data-home-tab="chat">
+          <span class="nav-icon">💬</span>
+          <span>الدردشة</span>
+        </button>
+      </nav>
+    </main>
+
+    <!-- 4. لوحة الإدارة -->
+    <main id="view-admin" class="view hidden">
+      <div class="admin-top">
+        <h2>طلبات الانضمام</h2>
+        <button id="btn-back-home" class="btn-outline">رجوع للرئيسية</button>
+      </div>
+      <div id="requests-list"></div>
+    </main>
+  </div>
+
+  <script type="module" src="app.js?v=3"></script>
+</body>
+</html>
