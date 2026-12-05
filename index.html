@@ -46,37 +46,38 @@
 
       <!-- دخول -->
       <form id="form-login" class="card">
-        <label>اسم المستخدم (Username)</label>
+        <label for="login-username">اسم المستخدم (Username)</label>
         <input type="text" id="login-username" placeholder="مثال: abwbakr" required />
 
-        <label>كلمة المرور</label>
+        <label for="login-password">كلمة المرور</label>
         <input type="password" id="login-password" placeholder="••••••••" required />
 
         <button type="submit" class="btn-primary">دخول إلى WASL</button>
+        <button type="button" id="btn-forgot" class="btn-outline" style="width:100%; margin-top:10px;">نسيت كلمة المرور؟</button>
       </form>
 
       <!-- طلب انضمام -->
       <form id="form-join" class="card hidden">
-        <label>الاسم الكامل</label>
+        <label for="join-name">الاسم الكامل</label>
         <input type="text" id="join-name" required />
 
-        <label>تاريخ الميلاد</label>
+        <label for="join-dob">تاريخ الميلاد</label>
         <input type="date" id="join-dob" required />
         <small id="age-preview" class="hint"></small>
 
-        <label>البريد الإلكتروني</label>
+        <label for="join-email">البريد الإلكتروني</label>
         <input type="email" id="join-email" required />
 
-        <label>حساب Instagram</label>
+        <label for="join-insta">حساب Instagram</label>
         <input type="text" id="join-insta" placeholder="@username" />
 
-        <label>حساب Telegram</label>
+        <label for="join-tele">حساب Telegram</label>
         <input type="text" id="join-tele" placeholder="@username" />
 
-        <label>اهتماماتك</label>
+        <label for="join-interests">اهتماماتك</label>
         <input type="text" id="join-interests" placeholder="مثال: برمجة، تصميم، كرة قدم" required />
 
-        <label>اسم المستخدم المطلوب (Username)</label>
+        <label for="join-username">اسم المستخدم المطلوب (Username)</label>
         <div class="input-row">
           <input type="text" id="join-username" placeholder="بدون مسافات" required />
           <button type="button" id="btn-suggest-user" class="btn-outline">اقتراح</button>
@@ -87,8 +88,8 @@
 
       <!-- متابعة الطلب -->
       <div id="tab-track" class="card hidden">
-        <label>البريد الإلكتروني أو اسم المستخدم</label>
-        <input type="text" id="track-input" placeholder="أدخل الإيميل أو اليوزر" />
+        <label for="track-input">اسم المستخدم</label>
+        <input type="text" id="track-input" placeholder="اسم المستخدم الذي اخترته" />
         <button id="btn-track" class="btn-primary">استعلام</button>
         <div id="track-result" class="track-box hidden"></div>
       </div>
@@ -99,7 +100,7 @@
       <form id="form-change-pass" class="card">
         <h2>تعيين كلمة مرور جديدة</h2>
         <p class="hint">لأمان حسابك، يجب تغيير كلمة المرور المؤقتة قبل المتابعة.</p>
-        <label>كلمة المرور الجديدة (6 أحرف على الأقل)</label>
+        <label for="new-password">كلمة المرور الجديدة (6 أحرف على الأقل)</label>
         <input type="password" id="new-password" minlength="6" required />
         <button type="submit" class="btn-primary">حفظ ومتابعة</button>
       </form>
@@ -166,7 +167,7 @@
             <button type="button" id="btn-close-chat" class="btn-outline">← رجوع</button>
             <div class="chat-room-title">
               <strong id="chat-partner-name">العضو</strong>
-              <small class="e2e-badge">🔒 مشفرة تمامًا بين الطرفين</small>
+              <small class="e2e-badge">🔒 رسائل مشفرة</small>
             </div>
           </div>
           <div id="chat-messages" class="chat-messages"></div>
@@ -206,6 +207,6 @@
     </main>
   </div>
 
-  <script type="module" src="app.js?v=3"></script>
+  <script type="module" src="app.js?v=4"></script>
 </body>
 </html>

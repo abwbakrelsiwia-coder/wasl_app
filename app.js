@@ -1,12 +1,12 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import {
   getAuth, signInWithEmailAndPassword, createUserWithEmailAndPassword,
-  updatePassword, signOut, onAuthStateChanged
+  updatePassword, signOut, onAuthStateChanged, sendPasswordResetEmail, deleteUser
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
   getFirestore, doc, getDoc, setDoc, addDoc, updateDoc,
   collection, query, where, getDocs, orderBy, limit,
-  onSnapshot, serverTimestamp, arrayUnion, arrayRemove, increment
+  onSnapshot, serverTimestamp, arrayUnion, arrayRemove, increment, runTransaction, writeBatch
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const firebaseConfig = {
@@ -46,11 +46,36 @@ let selectedPostImage = null;
 let mediaRecorder = null;
 let audioChunks = [];
 let isRecording = false;
+let recordTimer = null;
 
 function escapeHtml(str = "") {
   return str.replace(/[&<>"']/g, (m) => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
   }[m]));
+}
+
+function safeDataUrl(str, prefix) {
+  return typeof str === "string" && str.startsWith(prefix) && /^[A-Za-z0-9+/=:;,.\-_]+$/.test(str) ? str : "";
+}
+
+function bytesToB64(bytes) {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) {
+    s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
+  return btoa(s);
+}
+
+function authErrorMsg(code = "") {
+  const map = {
+    "auth/invalid-credential": "اسم المستخدم أو كلمة المرور غير صحيحة.",
+    "auth/wrong-password": "اسم المستخدم أو كلمة المرور غير صحيحة.",
+    "auth/user-not-found": "اسم المستخدم أو كلمة المرور غير صحيحة.",
+    "auth/too-many-requests": "محاولات كثيرة، حاول لاحقًا.",
+    "auth/network-request-failed": "تعذر الاتصال بالإنترنت.",
+    "auth/user-disabled": "هذا الحساب معطّل."
+  };
+  return map[code] || "تعذر تسجيل الدخول، حاول مرة أخرى.";
 }
 
 function showToast(msg) {
@@ -83,7 +108,7 @@ async function encryptPayload(cryptoKey, plainText) {
   const cipherBuf = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, cryptoKey, encoded);
   return {
     iv: btoa(String.fromCharCode(...iv)),
-    ciphertext: btoa(String.fromCharCode(...new Uint8Array(cipherBuf)))
+    ciphertext: bytesToB64(new Uint8Array(cipherBuf))
   };
 }
 
@@ -124,8 +149,13 @@ document.querySelectorAll(".nav-btn").forEach(btn => {
 
 // حساب العمر
 function calculateAge(dobStr) {
-  const dob = new Date(dobStr);
-  return Math.floor((Date.now() - dob.getTime()) / (1000 * 60 * 60 * 24 * 365.25));
+  const d = new Date(dobStr);
+  if (isNaN(d)) return 0;
+  const n = new Date();
+  let age = n.getFullYear() - d.getFullYear();
+  const m = n.getMonth() - d.getMonth();
+  if (m < 0 || (m === 0 && n.getDate() < d.getDate())) age--;
+  return age;
 }
 
 $("join-dob").addEventListener("change", (e) => {
@@ -152,10 +182,12 @@ $("form-join").addEventListener("submit", async (e) => {
 
   if (calculateAge(dob) < 16) return showToast("عذرًا، الحد الأدنى للعمر هو 16 سنة.");
   if (!insta && !tele) return showToast("يجب إدخال حساب Instagram أو Telegram على الأقل.");
+  if (!/^[a-z0-9_.]{3,20}$/.test(username)) return showToast("اسم المستخدم: 3-20 حرفًا إنجليزيًا أو أرقامًا أو _ .");
 
   try {
     const userRef = doc(db, "usernames", username);
-    if ((await getDoc(userRef)).exists()) return showToast("اسم المستخدم محجوز بالفعل.");
+    const existing = await getDoc(userRef);
+    if (existing.exists() && existing.data().status !== "rejected") return showToast("اسم المستخدم محجوز بالفعل.");
 
     const reqDoc = await addDoc(collection(db, "join_requests"), {
       name, dob, age: calculateAge(dob), email,
@@ -180,19 +212,28 @@ $("btn-track").addEventListener("click", async () => {
   resBox.classList.remove("hidden");
   resBox.textContent = "جاري البحث...";
 
-  const field = val.includes("@") ? "email" : "requestedUsername";
-  const snap = await getDocs(query(collection(db, "join_requests"), where(field, "==", val)));
-  if (snap.empty) {
-    resBox.innerHTML = "لم يتم العثور على طلب بهذه البيانات.";
+  if (val.includes("@")) {
+    resBox.textContent = "تابع طلبك باسم المستخدم الذي اخترته وقت التقديم.";
     return;
   }
-  const req = snap.docs[0].data();
-  const statusMap = {
-    pending: "⏳ طلبك قيد المراجعة",
-    approved: "✅ تم قبول طلبك! راجع بريدك لبيانات الدخول.",
-    rejected: "❌ نعتذر، لم يتم قبول الطلب حاليًا."
-  };
-  resBox.innerHTML = `<strong>${escapeHtml(req.name)}</strong><br>${statusMap[req.status]}`;
+  try {
+    const u = await getDoc(doc(db, "usernames", val));
+    const rid = u.exists() ? u.data().requestId : null;
+    const rs = rid ? await getDoc(doc(db, "join_requests", rid)) : null;
+    if (!rs || !rs.exists()) {
+      resBox.textContent = "لم يتم العثور على طلب بهذا الاسم.";
+      return;
+    }
+    const req = rs.data();
+    const statusMap = {
+      pending: "⏳ طلبك قيد المراجعة",
+      approved: "✅ تم قبول طلبك! راجع بريدك لبيانات الدخول.",
+      rejected: "❌ نعتذر، لم يتم قبول الطلب حاليًا."
+    };
+    resBox.innerHTML = `<strong>${escapeHtml(req.name)}</strong><br>${statusMap[req.status] || ""}`;
+  } catch {
+    resBox.textContent = "تعذر الاستعلام الآن، حاول لاحقًا.";
+  }
 });
 
 // تسجيل الدخول
@@ -203,22 +244,56 @@ $("form-login").addEventListener("submit", async (e) => {
 
   try {
     const uSnap = await getDoc(doc(db, "usernames", username));
-    if (!uSnap.exists()) return showToast("اسم المستخدم غير موجود.");
+    if (!uSnap.exists()) return showToast("اسم المستخدم أو كلمة المرور غير صحيحة.");
     await signInWithEmailAndPassword(auth, uSnap.data().email, password);
   } catch (err) {
-    showToast("خطأ: " + err.code);
+    showToast(authErrorMsg(err.code));
   }
 });
+
+// نسيت كلمة المرور
+$("btn-forgot").addEventListener("click", async () => {
+  const username = $("login-username").value.trim().toLowerCase();
+  if (!username) return showToast("اكتب اسم المستخدم أولًا ثم اضغط «نسيت كلمة المرور».");
+  try {
+    const u = await getDoc(doc(db, "usernames", username));
+    if (u.exists()) await sendPasswordResetEmail(auth, u.data().email);
+  } catch {}
+  showToast("إن كان الحساب موجودًا فقد أُرسل رابط إعادة التعيين إلى بريده.");
+});
+
+// تنظيف حالة الجلسة عند الخروج
+function resetSessionState() {
+  [unsubPosts, unsubChallenges, unsubUsers, unsubMyChats, unsubRoomMsgs].forEach((u) => u && u());
+  unsubPosts = unsubChallenges = unsubUsers = unsubMyChats = unsubRoomMsgs = null;
+  currentUserData = null;
+  allUsersCache = [];
+  myChatsMap = {};
+  activeChatId = null;
+  activeCryptoKey = null;
+  clearTimeout(recordTimer);
+  if (isRecording && mediaRecorder) {
+    try {
+      mediaRecorder.onstop = null;
+      mediaRecorder.stop();
+      mediaRecorder.stream.getTracks().forEach((t) => t.stop());
+    } catch {}
+  }
+  isRecording = false;
+  $("btn-record-voice").classList.remove("recording");
+  $("btn-record-voice").textContent = "🎤";
+  $("recording-status").classList.add("hidden");
+  ["posts-list", "challenges-list", "chat-users-list", "chat-messages"].forEach((id) => ($(id).innerHTML = ""));
+  $("chat-room-view").classList.add("hidden");
+  $("chat-users-view").classList.remove("hidden");
+  $("form-login").reset();
+  document.querySelector('.nav-btn[data-home-tab="posts"]').click();
+}
 
 // مراقبة حالة المستخدم
 onAuthStateChanged(auth, async (user) => {
   if (!user) {
-    currentUserData = null;
-    if (unsubPosts) unsubPosts();
-    if (unsubChallenges) unsubChallenges();
-    if (unsubUsers) unsubUsers();
-    if (unsubMyChats) unsubMyChats();
-    if (unsubRoomMsgs) unsubRoomMsgs();
+    resetSessionState();
     $("user-header-actions").classList.add("hidden");
     $("btn-admin-panel").classList.add("hidden");
     showView("view-auth");
@@ -227,10 +302,16 @@ onAuthStateChanged(auth, async (user) => {
 
   const userDoc = await getDoc(doc(db, "users", user.uid));
   if (!userDoc.exists()) {
-    showToast("تم الدخول لكن بيانات الحساب غير موجودة في users.");
+    showToast("بيانات الحساب غير موجودة، تواصل مع الإدارة.");
+    await signOut(auth);
     return;
   }
   currentUserData = { uid: user.uid, ...userDoc.data() };
+  setDoc(doc(db, "public_profiles", user.uid), {
+    uid: user.uid,
+    displayName: currentUserData.displayName || "",
+    username: currentUserData.username || ""
+  }, { merge: true }).catch(() => {});
 
   $("user-header-actions").classList.remove("hidden");
   $("btn-admin-panel").classList.toggle("hidden", currentUserData.role !== "admin");
@@ -248,7 +329,8 @@ onAuthStateChanged(auth, async (user) => {
 function updateUserBanner() {
   if (!currentUserData) return;
   $("welcome-name").textContent = `أهلاً بك، ${currentUserData.displayName}`;
-  $("welcome-stats").textContent = `المستوى ${currentUserData.level || 1} • ${currentUserData.totalPoints || 0} نقطة`;
+  const pts = currentUserData.totalPoints || 0;
+  $("welcome-stats").textContent = `المستوى ${Math.floor(pts / 100) + 1} • ${pts} نقطة`;
 }
 
 // تغيير كلمة المرور الإجباري
@@ -341,7 +423,7 @@ function startRealtimeFeeds() {
           </div>
         </div>
         ${p.content ? `<div class="post-body">${escapeHtml(p.content)}</div>` : ""}
-        ${p.imageUrl ? `<img src="${p.imageUrl}" class="post-img" alt="صورة المنشور" />` : ""}
+        ${safeDataUrl(p.imageUrl, "data:image/") ? `<img src="${safeDataUrl(p.imageUrl, "data:image/")}" class="post-img" alt="صورة المنشور" />` : ""}
         <div class="post-actions">
           <button class="btn-like ${isLiked ? "liked" : ""}">❤️ ${likes.length}</button>
         </div>
@@ -370,7 +452,7 @@ function startRealtimeFeeds() {
       el.innerHTML = `
         <div class="challenge-top">
           <h4>${escapeHtml(c.title)}</h4>
-          <span class="challenge-points">+${c.points} نقطة</span>
+          <span class="challenge-points">+${Number(c.points) || 0} نقطة</span>
         </div>
         <p class="challenge-desc">${escapeHtml(c.description)}</p>
         <button class="btn-primary btn-sm ${joined ? "btn-joined" : ""}" ${joined ? "disabled" : ""}>
@@ -378,7 +460,7 @@ function startRealtimeFeeds() {
         </button>
       `;
       if (!joined) {
-        el.querySelector("button").onclick = () => joinChallenge(docSnap.id, c.points);
+        el.querySelector("button").onclick = (e) => joinChallenge(docSnap.id, e.currentTarget);
       }
       list.appendChild(el);
     });
@@ -386,7 +468,7 @@ function startRealtimeFeeds() {
 
   // 3. قائمة الأعضاء وطلبات الدردشة الخاصة
   if (unsubUsers) unsubUsers();
-  unsubUsers = onSnapshot(collection(db, "users"), (snap) => {
+  unsubUsers = onSnapshot(collection(db, "public_profiles"), (snap) => {
     allUsersCache = [];
     snap.forEach((d) => {
       if (currentUserData && d.id !== currentUserData.uid) {
@@ -509,32 +591,51 @@ async function openPrivateChat(chatId, partner, secretKeyB64) {
   $("chat-room-view").classList.remove("hidden");
 
   if (unsubRoomMsgs) unsubRoomMsgs();
-  const qMsgs = query(collection(db, "private_chats", chatId, "messages"), orderBy("createdAt", "asc"), limit(100));
-  unsubRoomMsgs = onSnapshot(qMsgs, async (snap) => {
-    const box = $("chat-messages");
-    if (snap.empty) {
-      box.innerHTML = `<p class="hint" style="text-align:center;">🔒 هذه المحادثة مشفرة بينكما فقط. ابدأ الحديث!</p>`;
-      return;
-    }
-
-    const rendered = [];
-    for (const d of snap.docs) {
-      const m = d.data();
-      const decrypted = await decryptPayload(activeCryptoKey, m.ciphertext, m.iv);
-      rendered.push({ ...m, decrypted });
-    }
-
-    box.innerHTML = "";
-    rendered.forEach((m) => {
-      const isMine = m.senderUid === currentUserData.uid;
-      const el = document.createElement("div");
-      el.className = `chat-bubble ${isMine ? "mine" : ""}`;
-      el.innerHTML = m.type === "audio"
-        ? `<audio controls src="${m.decrypted}" class="chat-audio"></audio>`
-        : `<div>${escapeHtml(m.decrypted)}</div>`;
-      box.appendChild(el);
+  const box = $("chat-messages");
+  box.innerHTML = "";
+  const seen = new Set();
+  const myKey = activeCryptoKey;
+  let queue = Promise.resolve();
+  // آخر 100 رسالة (ترتيب تنازلي ثم نعرضها من الأقدم للأحدث)
+  const qMsgs = query(collection(db, "private_chats", chatId, "messages"), orderBy("createdAt", "desc"), limit(100));
+  unsubRoomMsgs = onSnapshot(qMsgs, (snap) => {
+    const added = snap.docChanges().filter((c) => c.type === "added").reverse();
+    queue = queue.then(async () => {
+      if (activeChatId !== chatId) return;
+      if (snap.empty && !seen.size) {
+        box.innerHTML = `<p class="hint chat-empty" style="text-align:center;">🔒 رسائلك محفوظة مشفرة. ابدأ الحديث!</p>`;
+        return;
+      }
+      for (const ch of added) {
+        if (seen.has(ch.doc.id)) continue;
+        seen.add(ch.doc.id);
+        const m = ch.doc.data();
+        const dec = await decryptPayload(myKey, m.ciphertext, m.iv);
+        if (activeChatId !== chatId) return;
+        const empty = box.querySelector(".chat-empty");
+        if (empty) empty.remove();
+        const el = document.createElement("div");
+        el.className = `chat-bubble ${m.senderUid === currentUserData.uid ? "mine" : ""}`;
+        if (m.type === "audio") {
+          const src = safeDataUrl(dec, "data:audio/");
+          if (src) {
+            const a = document.createElement("audio");
+            a.controls = true;
+            a.src = src;
+            a.className = "chat-audio";
+            el.appendChild(a);
+          } else {
+            el.textContent = "🔒 [رسالة صوتية غير صالحة]";
+          }
+        } else {
+          const d = document.createElement("div");
+          d.textContent = dec;
+          el.appendChild(d);
+        }
+        box.appendChild(el);
+      }
+      box.scrollTop = box.scrollHeight;
     });
-    box.scrollTop = box.scrollHeight;
   });
 }
 
@@ -581,9 +682,13 @@ $("form-post").addEventListener("submit", async (e) => {
 
 async function toggleLike(postId, isLiked) {
   if (!currentUserData) return;
-  await updateDoc(doc(db, "posts", postId), {
-    likes: isLiked ? arrayRemove(currentUserData.uid) : arrayUnion(currentUserData.uid)
-  });
+  try {
+    await updateDoc(doc(db, "posts", postId), {
+      likes: isLiked ? arrayRemove(currentUserData.uid) : arrayUnion(currentUserData.uid)
+    });
+  } catch (err) {
+    showToast("تعذر تسجيل الإعجاب: " + err.message);
+  }
 }
 
 // إضافة تحدي جديد (للأدمن)
@@ -607,21 +712,30 @@ $("form-challenge").addEventListener("submit", async (e) => {
 });
 
 // المشاركة في تحدي وكسب النقاط
-async function joinChallenge(chalId, points) {
+async function joinChallenge(chalId, btn) {
   if (!currentUserData) return;
+  if (btn) btn.disabled = true;
+  const uid = currentUserData.uid;
   try {
-    await updateDoc(doc(db, "challenges", chalId), {
-      participants: arrayUnion(currentUserData.uid)
+    const chalRef = doc(db, "challenges", chalId);
+    const userRef = doc(db, "users", uid);
+    const res = await runTransaction(db, async (tx) => {
+      const chal = await tx.get(chalRef);
+      const user = await tx.get(userRef);
+      if (!chal.exists()) throw new Error("التحدي غير موجود.");
+      if ((chal.data().participants || []).includes(uid)) throw new Error("ALREADY");
+      const pts = Number(chal.data().points) || 0;
+      const total = ((user.data() || {}).totalPoints || 0) + pts;
+      tx.update(chalRef, { participants: arrayUnion(uid) });
+      tx.update(userRef, { totalPoints: increment(pts), weeklyPoints: increment(pts), level: Math.floor(total / 100) + 1 });
+      return { pts, total };
     });
-    await updateDoc(doc(db, "users", currentUserData.uid), {
-      totalPoints: increment(points),
-      weeklyPoints: increment(points)
-    });
-    currentUserData.totalPoints = (currentUserData.totalPoints || 0) + points;
+    currentUserData.totalPoints = res.total;
     updateUserBanner();
-    showToast(`عاش! كسبت +${points} نقطة 🏆`);
+    showToast(`عاش! كسبت +${res.pts} نقطة 🏆`);
   } catch (err) {
-    showToast("خطأ: " + err.message);
+    if (btn) btn.disabled = false;
+    showToast(err.message === "ALREADY" ? "أنت مشترك في هذا التحدي بالفعل." : "خطأ: " + err.message);
   }
 }
 
@@ -683,6 +797,7 @@ $("btn-record-voice").addEventListener("click", async () => {
       };
 
       mediaRecorder.start();
+      recordTimer = setTimeout(() => { if (isRecording) $("btn-record-voice").click(); }, 60000);
       isRecording = true;
       btn.classList.add("recording");
       btn.textContent = "⏹️";
@@ -691,6 +806,7 @@ $("btn-record-voice").addEventListener("click", async () => {
       showToast("يرجى السماح بالوصول إلى الميكروفون من المتصفح.");
     }
   } else {
+    clearTimeout(recordTimer);
     mediaRecorder.stop();
     isRecording = false;
     btn.classList.remove("recording");
@@ -722,8 +838,8 @@ async function loadPendingRequests() {
     el.innerHTML = `
       <h3>${escapeHtml(r.name)} (@${escapeHtml(r.requestedUsername)})</h3>
       <div class="request-meta">
-        العمر: ${r.age} سنة • الإيميل: ${escapeHtml(r.email)}<br>
-        انستجرام: ${escapeHtml(r.socialLinks.instagram || "-")} • تليجرام: ${escapeHtml(r.socialLinks.telegram || "-")}<br>
+        العمر: ${Number(r.age) || "-"} سنة • الإيميل: ${escapeHtml(r.email)}<br>
+        انستجرام: ${escapeHtml(r.socialLinks?.instagram || "-")} • تليجرام: ${escapeHtml(r.socialLinks?.telegram || "-")}<br>
         الاهتمامات: ${escapeHtml(r.interests)}
       </div>
       <div class="request-actions">
@@ -732,7 +848,7 @@ async function loadPendingRequests() {
       </div>
     `;
     el.querySelector(".btn-approve").onclick = () => approveRequest(docSnap.id, r);
-    el.querySelector(".btn-reject").onclick = () => rejectRequest(docSnap.id);
+    el.querySelector(".btn-reject").onclick = () => rejectRequest(docSnap.id, r);
     list.appendChild(el);
   });
 }
@@ -755,7 +871,7 @@ function showCredentialsModal(reqData, tempPass) {
   modal.innerHTML = `
     <div style="background:#1a1a1a; border:1px solid #d4af37; border-radius:14px; padding:22px; max-width:440px; width:100%; color:#fff;">
       <h3 style="margin:0 0 12px; color:#f5b800;">✅ تم قبول العضو بنجاح!</h3>
-      <textarea readonly style="width:100%; height:150px; background:#111; color:#fff; border:1px solid #333; border-radius:8px; padding:10px; font-size:14px; resize:none;">${messageText}</textarea>
+      <textarea readonly style="width:100%; height:150px; background:#111; color:#fff; border:1px solid #333; border-radius:8px; padding:10px; font-size:14px; resize:none;">${escapeHtml(messageText)}</textarea>
       <div style="display:flex; gap:10px; margin-top:14px;">
         <button id="btn-copy-cred" style="flex:1; background:#f5b800; color:#000; border:none; padding:10px; border-radius:8px; font-weight:bold; cursor:pointer;">نسخ الرسالة 📋</button>
         <a href="${gmailUrl}" target="_blank" style="flex:1; background:#ea4335; color:#fff; text-align:center; text-decoration:none; padding:10px; border-radius:8px; font-weight:bold;">فتح في Gmail ✉️</a>
@@ -775,13 +891,17 @@ function showCredentialsModal(reqData, tempPass) {
 }
 
 async function approveRequest(reqId, reqData) {
-  const tempPass = "WASL@" + Math.floor(100000 + Math.random() * 900000);
+  if (!currentUserData || currentUserData.role !== "admin") return;
+  const rnd = crypto.getRandomValues(new Uint32Array(1))[0] % 900000 + 100000;
+  const tempPass = "WASL@" + rnd;
+  let created = null;
   try {
     const cred = await createUserWithEmailAndPassword(secondaryAuth, reqData.email, tempPass);
-    const newUid = cred.user.uid;
-    await signOut(secondaryAuth);
+    created = cred.user;
+    const newUid = created.uid;
 
-    await setDoc(doc(db, "users", newUid), {
+    const batch = writeBatch(db);
+    batch.set(doc(db, "users", newUid), {
       uid: newUid,
       username: reqData.requestedUsername,
       displayName: reqData.name,
@@ -795,17 +915,33 @@ async function approveRequest(reqId, reqData) {
       isGoldVerified: false,
       createdAt: serverTimestamp()
     });
-    await updateDoc(doc(db, "join_requests", reqId), { status: "approved" });
+    batch.set(doc(db, "public_profiles", newUid), {
+      uid: newUid, displayName: reqData.name, username: reqData.requestedUsername
+    });
+    batch.update(doc(db, "join_requests", reqId), { status: "approved" });
+    batch.update(doc(db, "usernames", reqData.requestedUsername), { status: "active" });
+    await batch.commit();
+    created = null;
 
     showCredentialsModal(reqData, tempPass);
     loadPendingRequests();
   } catch (err) {
+    if (created) await deleteUser(created).catch(() => {});
     showToast("فشل القبول: " + err.message);
+  } finally {
+    await signOut(secondaryAuth).catch(() => {});
   }
 }
 
-async function rejectRequest(reqId) {
-  await updateDoc(doc(db, "join_requests", reqId), { status: "rejected" });
-  showToast("تم رفض الطلب.");
-  loadPendingRequests();
+async function rejectRequest(reqId, reqData) {
+  try {
+    const batch = writeBatch(db);
+    batch.update(doc(db, "join_requests", reqId), { status: "rejected" });
+    batch.update(doc(db, "usernames", reqData.requestedUsername), { status: "rejected" });
+    await batch.commit();
+    showToast("تم رفض الطلب.");
+    loadPendingRequests();
+  } catch (err) {
+    showToast("خطأ: " + err.message);
+  }
 }
