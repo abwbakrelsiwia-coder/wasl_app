@@ -18,7 +18,7 @@ const firebaseConfig = {
   messagingSenderId: "1011438958582",
   appId: "1:1011438958582:web:2d9b7114bc29ef717739d7",
   measurementId: "G-ZPF3KFZ951"
-};
+};const EMAILJS = { serviceId: "service_...", templateId: "template_js0553g", publicKey: "..." };
 
 // ===== إعدادات اختيارية =====
 // الإرسال التلقائي للإيميل عبر EmailJS (اتركها فارغة لإظهار نافذة النسخ اليدوي)
@@ -1179,4 +1179,3 @@ async function rejectRequest(reqId, reqData) {
     showToast("خطأ: " + err.message);
   }
 }
-const EMAILJS = { serviceId: "service_...", templateId: "template_js0553g", publicKey: "..." };
