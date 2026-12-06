@@ -1179,3 +1179,4 @@ async function rejectRequest(reqId, reqData) {
     showToast("خطأ: " + err.message);
   }
 }
+const EMAILJS = { serviceId: "service_...", templateId: "template_vem1kyq", publicKey: "..." };
