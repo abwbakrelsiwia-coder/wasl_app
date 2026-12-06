@@ -111,7 +111,7 @@ body {
   gap: 8px;
   margin-bottom: 16px;
 }
-.tab-btn {
+.tab-btn, .admin-tab {
   flex: 1;
   padding: 10px;
   border-radius: 10px;
@@ -121,7 +121,7 @@ body {
   cursor: pointer;
   font-weight: 700;
 }
-.tab-btn.active {
+.tab-btn.active, .admin-tab.active {
   background: var(--gold);
   color: #000;
   border-color: var(--gold);
@@ -524,3 +524,41 @@ input:focus, textarea:focus { border-color: var(--gold); }
 }
 .chat-room-title { display: flex; flex-direction: column; }
 .e2e-badge { font-size: 11px; color: var(--success); }
+
+/* الدعم السريع + الجديد + المساعد */
+.chat-bubble { white-space: pre-wrap; }
+.fab {
+  position: fixed;
+  bottom: 82px;
+  left: max(16px, calc(50% - 300px + 16px));
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  border: 1px solid var(--gold);
+  background: var(--card-2);
+  font-size: 22px;
+  cursor: pointer;
+  z-index: 70;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.5);
+}
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 9998;
+  padding: 16px;
+}
+.modal-box {
+  background: var(--card);
+  border: 1px solid var(--gold-dim);
+  border-radius: 14px;
+  padding: 18px;
+  max-width: 440px;
+  width: 100%;
+}
+.modal-actions { display: flex; gap: 10px; align-items: center; margin-top: 10px; }
+.news-card { border-inline-start: 4px solid var(--gold); }
+.btn-del-news { margin-top: 8px; color: var(--danger); border-color: var(--danger); }

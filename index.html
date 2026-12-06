@@ -34,6 +34,19 @@
     <!-- إشعار Toast -->
     <div id="toast" class="toast hidden"></div>
 
+    <button id="btn-support" class="fab hidden" title="دعم سريع" aria-label="دعم سريع">🛟</button>
+    <div id="support-modal" class="modal hidden">
+      <div class="modal-box">
+        <h3 class="section-title">🛟 الدعم السريع</h3>
+        <textarea id="support-text" rows="4" placeholder="اكتب مشكلتك أو سؤالك..."></textarea>
+        <div class="modal-actions">
+          <button type="button" id="btn-support-send" class="btn-primary btn-sm" style="margin-top:0">إرسال</button>
+          <button type="button" id="btn-support-close" class="btn-outline">إغلاق</button>
+        </div>
+        <a id="support-direct" class="hint hidden" target="_blank" rel="noopener">أو تواصل معنا مباشرة</a>
+      </div>
+    </div>
+
     <!-- 1. شاشة تسجيل الدخول والانضمام -->
     <main id="view-auth" class="view">
       <p class="subtitle">مجتمع خاص للتحديات والمعرفة والتواصل</p>
@@ -180,6 +193,30 @@
         </div>
       </section>
 
+      <!-- الجديد من وصل -->
+      <section id="home-news" class="home-section hidden">
+        <div id="admin-add-news" class="card hidden">
+          <h3 class="section-title">نشر جديد من وصل (للأدمن)</h3>
+          <form id="form-news">
+            <input type="text" id="news-title" placeholder="العنوان" required />
+            <textarea id="news-body" rows="3" placeholder="التفاصيل..." style="margin-top:8px;" required></textarea>
+            <button type="submit" class="btn-primary btn-sm">نشر</button>
+          </form>
+        </div>
+        <div id="news-list" class="feed-list"></div>
+      </section>
+
+      <!-- المساعد الذكي -->
+      <section id="home-ai" class="home-section hidden">
+        <div class="chat-wrapper card">
+          <div id="ai-messages" class="chat-messages"></div>
+          <form id="form-ai" class="chat-form">
+            <input type="text" id="ai-input" placeholder="اسأل وصل AI..." autocomplete="off" />
+            <button type="submit" id="btn-ai-send" class="btn-primary btn-send">إرسال</button>
+          </form>
+        </div>
+      </section>
+
       <!-- شريط التنقل السفلي -->
       <nav class="bottom-nav">
         <button class="nav-btn active" data-home-tab="posts">
@@ -190,9 +227,17 @@
           <span class="nav-icon">🏆</span>
           <span>التحديات</span>
         </button>
+        <button class="nav-btn" data-home-tab="news">
+          <span class="nav-icon">📢</span>
+          <span>الجديد</span>
+        </button>
         <button class="nav-btn" data-home-tab="chat">
           <span class="nav-icon">💬</span>
           <span>الدردشة</span>
+        </button>
+        <button class="nav-btn" data-home-tab="ai">
+          <span class="nav-icon">🤖</span>
+          <span>اسأل AI</span>
         </button>
       </nav>
     </main>
@@ -200,13 +245,20 @@
     <!-- 4. لوحة الإدارة -->
     <main id="view-admin" class="view hidden">
       <div class="admin-top">
-        <h2>طلبات الانضمام</h2>
+        <h2>الإدارة</h2>
         <button id="btn-back-home" class="btn-outline">رجوع للرئيسية</button>
       </div>
+      <div class="tabs">
+        <button class="admin-tab active" data-admin="pending">المعلقة</button>
+        <button class="admin-tab" data-admin="history">السجل</button>
+        <button class="admin-tab" data-admin="support">الدعم</button>
+      </div>
       <div id="requests-list"></div>
+      <div id="history-list" class="hidden"></div>
+      <div id="support-list" class="hidden"></div>
     </main>
   </div>
 
-  <script type="module" src="app.js?v=4"></script>
+  <script type="module" src="app.js?v=5"></script>
 </body>
 </html>
