@@ -6,8 +6,9 @@ import {
 import {
   getFirestore, doc, getDoc, setDoc, addDoc, updateDoc,
   collection, query, where, getDocs, orderBy, limit,
-  onSnapshot, serverTimestamp, arrayUnion, arrayRemove, increment, runTransaction, writeBatch
+  onSnapshot, serverTimestamp, arrayUnion, arrayRemove, increment, runTransaction, writeBatch, deleteDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCihBRMM-m5htiKUb7eWWOvU8Za2meV3m4",
@@ -18,15 +19,30 @@ const firebaseConfig = {
   appId: "1:1011438958582:web:2d9b7114bc29ef717739d7",
   measurementId: "G-ZPF3KFZ951"
 };
+// ===== إعدادات اختيارية =====
+// الإرسال التلقائي للإيميل عبر EmailJS (اتركها فارغة لإظهار نافذة النسخ اليدوي)
+const EMAILJS = { serviceId: "service_htcg8v9", templateId: "template_js0553g", publicKey: "YRldbgD_-Nbkr5YtS" };
+// رابط الدعم المباشر (مثال: https://t.me/username) - اختياري
+const SUPPORT_LINK = "";
 
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
+const askAI = httpsCallable(getFunctions(app, "us-central1"), "askWaslAI");
 
 const secondaryApp = initializeApp(firebaseConfig, "Secondary");
 const secondaryAuth = getAuth(secondaryApp);
 
 const $ = (id) => document.getElementById(id);
+
+// تبويبات الإدارة (تفويض الأحداث: تعمل حتى لو حصل خطأ لاحقًا في الملف)
+document.addEventListener("click", (e) => {
+  const b = e.target.closest && e.target.closest(".admin-tab");
+  if (b) switchAdminTab(b.dataset.admin);
+});
+// إظهار أي خطأ جافاسكريبت على الشاشة للمساعدة في التشخيص
+window.addEventListener("error", (e) => showToast("خطأ في الصفحة: " + (e.message || "").slice(0, 120)));
+window.addEventListener("unhandledrejection", (e) => showToast("خطأ: " + String((e.reason && e.reason.message) || e.reason || "").slice(0, 120)));
 
 let currentUserData = null;
 let unsubPosts = null;
@@ -34,6 +50,9 @@ let unsubChallenges = null;
 let unsubUsers = null;
 let unsubMyChats = null;
 let unsubRoomMsgs = null;
+let unsubNews = null;
+let unsubPendingCount = null;
+let aiHistory = [];
 
 // متغيرات الدردشة الخاصة المشفرة
 let allUsersCache = [];
@@ -141,9 +160,7 @@ document.querySelectorAll(".nav-btn").forEach(btn => {
     document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     const tab = btn.dataset.homeTab;
-    $("home-posts").classList.toggle("hidden", tab !== "posts");
-    $("home-challenges").classList.toggle("hidden", tab !== "challenges");
-    $("home-chat").classList.toggle("hidden", tab !== "chat");
+    ["posts", "challenges", "news", "chat", "ai"].forEach((t) => $("home-" + t).classList.toggle("hidden", tab !== t));
   });
 });
 
@@ -264,8 +281,10 @@ $("btn-forgot").addEventListener("click", async () => {
 
 // تنظيف حالة الجلسة عند الخروج
 function resetSessionState() {
-  [unsubPosts, unsubChallenges, unsubUsers, unsubMyChats, unsubRoomMsgs].forEach((u) => u && u());
-  unsubPosts = unsubChallenges = unsubUsers = unsubMyChats = unsubRoomMsgs = null;
+  [unsubPosts, unsubChallenges, unsubUsers, unsubMyChats, unsubRoomMsgs, unsubNews, unsubPendingCount].forEach((u) => u && u());
+  unsubPosts = unsubChallenges = unsubUsers = unsubMyChats = unsubRoomMsgs = unsubNews = unsubPendingCount = null;
+  aiHistory = [];
+  $("btn-admin-panel").textContent = "لوحة الإدارة";
   currentUserData = null;
   allUsersCache = [];
   myChatsMap = {};
@@ -283,7 +302,7 @@ function resetSessionState() {
   $("btn-record-voice").classList.remove("recording");
   $("btn-record-voice").textContent = "🎤";
   $("recording-status").classList.add("hidden");
-  ["posts-list", "challenges-list", "chat-users-list", "chat-messages"].forEach((id) => ($(id).innerHTML = ""));
+  ["posts-list", "challenges-list", "chat-users-list", "chat-messages", "news-list", "ai-messages"].forEach((id) => ($(id).innerHTML = ""));
   $("chat-room-view").classList.add("hidden");
   $("chat-users-view").classList.remove("hidden");
   $("form-login").reset();
@@ -296,6 +315,7 @@ onAuthStateChanged(auth, async (user) => {
     resetSessionState();
     $("user-header-actions").classList.add("hidden");
     $("btn-admin-panel").classList.add("hidden");
+    $("btn-support").classList.add("hidden");
     showView("view-auth");
     return;
   }
@@ -314,8 +334,10 @@ onAuthStateChanged(auth, async (user) => {
   }, { merge: true }).catch(() => {});
 
   $("user-header-actions").classList.remove("hidden");
+  $("btn-support").classList.remove("hidden");
   $("btn-admin-panel").classList.toggle("hidden", currentUserData.role !== "admin");
   $("admin-add-challenge").classList.toggle("hidden", currentUserData.role !== "admin");
+  $("admin-add-news").classList.toggle("hidden", currentUserData.role !== "admin");
 
   if (currentUserData.mustChangePassword) {
     showView("view-force-password");
@@ -487,7 +509,128 @@ function startRealtimeFeeds() {
     });
     renderChatUsersList();
   });
+  startExtraFeeds();
 }
+
+// ==================== الجديد من وصل + المساعد + الدعم ====================
+function addAiBubble(text, mine) {
+  const el = document.createElement("div");
+  el.className = `chat-bubble ${mine ? "mine" : ""}`;
+  el.textContent = text;
+  $("ai-messages").appendChild(el);
+  $("ai-messages").scrollTop = $("ai-messages").scrollHeight;
+  return el;
+}
+
+function startExtraFeeds() {
+  if (!$("ai-messages").children.length) addAiBubble("أهلاً! أنا مساعد وصل 🤖 اسألني أي سؤال.", false);
+
+  if (unsubNews) unsubNews();
+  const isAdmin = currentUserData.role === "admin";
+  unsubNews = onSnapshot(query(collection(db, "announcements"), orderBy("createdAt", "desc"), limit(30)), (snap) => {
+    const list = $("news-list");
+    if (snap.empty) {
+      list.innerHTML = `<div class="card"><p class="hint">لا يوجد جديد حتى الآن.</p></div>`;
+      return;
+    }
+    list.innerHTML = "";
+    snap.forEach((d) => {
+      const n = d.data();
+      const date = n.createdAt?.toDate ? n.createdAt.toDate().toLocaleDateString("ar-EG") : "";
+      const el = document.createElement("div");
+      el.className = "post-card news-card";
+      el.innerHTML = `
+        <div class="post-header">
+          <span class="post-author">📢 ${escapeHtml(n.title)}</span>
+          <span class="post-username">${escapeHtml(date)}</span>
+        </div>
+        <div class="post-body">${escapeHtml(n.body)}</div>
+        ${isAdmin ? `<button class="btn-outline btn-del-news">حذف</button>` : ""}
+      `;
+      const del = el.querySelector(".btn-del-news");
+      if (del) del.onclick = async () => {
+        if (!confirm("حذف هذا الإعلان؟")) return;
+        try { await deleteDoc(doc(db, "announcements", d.id)); } catch (err) { showToast("خطأ: " + err.message); }
+      };
+      list.appendChild(el);
+    });
+  });
+
+  if (isAdmin) {
+    unsubPendingCount = onSnapshot(query(collection(db, "join_requests"), where("status", "==", "pending")), (snap) => {
+      $("btn-admin-panel").textContent = snap.size ? `لوحة الإدارة (${snap.size})` : "لوحة الإدارة";
+    });
+  }
+}
+
+$("form-news").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!currentUserData || currentUserData.role !== "admin") return;
+  try {
+    await addDoc(collection(db, "announcements"), {
+      title: $("news-title").value.trim(),
+      body: $("news-body").value.trim(),
+      authorName: currentUserData.displayName || "",
+      createdAt: serverTimestamp()
+    });
+    $("form-news").reset();
+    showToast("تم نشر الإعلان.");
+  } catch (err) {
+    showToast("خطأ: " + err.message);
+  }
+});
+
+// المساعد الذكي (عبر Cloud Function)
+$("form-ai").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const q = $("ai-input").value.trim();
+  if (!q || !currentUserData) return;
+  $("ai-input").value = "";
+  addAiBubble(q, true);
+  const pending = addAiBubble("...", false);
+  const btn = $("btn-ai-send");
+  btn.disabled = true;
+  aiHistory.push({ role: "user", content: q });
+  try {
+    const res = await askAI({ messages: aiHistory.slice(-10) });
+    pending.textContent = res.data.reply;
+    aiHistory.push({ role: "assistant", content: res.data.reply });
+  } catch (err) {
+    aiHistory.pop();
+    pending.textContent = err.code === "functions/resource-exhausted"
+      ? "وصلت للحد اليومي من الأسئلة، جرّب غدًا."
+      : "المساعد غير متاح الآن.";
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+// الدعم السريع
+if (SUPPORT_LINK) {
+  $("support-direct").href = SUPPORT_LINK;
+  $("support-direct").classList.remove("hidden");
+}
+$("btn-support").addEventListener("click", () => $("support-modal").classList.remove("hidden"));
+$("btn-support-close").addEventListener("click", () => $("support-modal").classList.add("hidden"));
+$("btn-support-send").addEventListener("click", async () => {
+  const message = $("support-text").value.trim();
+  if (!message || !currentUserData) return showToast("اكتب رسالتك أولًا.");
+  try {
+    await addDoc(collection(db, "support_tickets"), {
+      uid: currentUserData.uid,
+      name: currentUserData.displayName || "",
+      username: currentUserData.username || "",
+      message: message.slice(0, 1000),
+      status: "open",
+      createdAt: serverTimestamp()
+    });
+    $("support-text").value = "";
+    $("support-modal").classList.add("hidden");
+    showToast("وصلت رسالتك للدعم، سنرد عليك قريبًا 🛟");
+  } catch (err) {
+    showToast("تعذر الإرسال: " + err.message);
+  }
+});
 
 function getChatId(uidA, uidB) {
   return [uidA, uidB].sort().join("_");
@@ -816,10 +959,109 @@ $("btn-record-voice").addEventListener("click", async () => {
 });
 
 // ==================== لوحة تحكم الإدارة ====================
+function fmtTs(ts) {
+  return ts?.toDate ? ts.toDate().toLocaleString("ar-EG") : "-";
+}
+
+function switchAdminTab(t) {
+  document.querySelectorAll(".admin-tab").forEach((b) => b.classList.toggle("active", b.dataset.admin === t));
+  $("requests-list").classList.toggle("hidden", t !== "pending");
+  $("history-list").classList.toggle("hidden", t !== "history");
+  $("support-list").classList.toggle("hidden", t !== "support");
+  if (t === "pending") loadPendingRequests();
+  if (t === "history") loadHistory();
+  if (t === "support") loadSupport();
+}
+
 $("btn-admin-panel").addEventListener("click", () => {
   showView("view-admin");
-  loadPendingRequests();
+  switchAdminTab("pending");
 });
+
+async function loadHistory() {
+  const list = $("history-list");
+  list.innerHTML = `<p class="hint">جاري التحميل...</p>`;
+  try {
+    const snap = await getDocs(query(collection(db, "join_requests"), orderBy("createdAt", "desc"), limit(100)));
+    if (snap.empty) { list.innerHTML = `<div class="card"><p class="hint">لا توجد طلبات بعد.</p></div>`; return; }
+    list.innerHTML = "";
+    const labels = { pending: "⏳ معلق", approved: "✅ مقبول", rejected: "❌ مرفوض" };
+    snap.forEach((d) => {
+      const r = d.data();
+      const el = document.createElement("div");
+      el.className = "request-card";
+      el.innerHTML = `
+        <h3>${escapeHtml(r.name)} (@${escapeHtml(r.requestedUsername)})</h3>
+        <div class="request-meta">
+          ${labels[r.status] || ""}<br>
+          التقديم: ${escapeHtml(fmtTs(r.createdAt))}<br>
+          ${r.reviewedAt ? `المراجعة: ${escapeHtml(fmtTs(r.reviewedAt))} بواسطة ${escapeHtml(r.reviewedBy || "-")}<br>` : ""}
+          ${r.status === "approved" ? `الإيميل: ${r.emailStatus === "sent" ? "تم الإرسال تلقائيًا ✅" : "لم يُرسل تلقائيًا"}<br>` : ""}
+          ${escapeHtml(r.email)}
+        </div>`;
+      list.appendChild(el);
+    });
+  } catch (err) {
+    list.innerHTML = `<p class="hint">تعذر التحميل: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+async function loadSupport() {
+  const list = $("support-list");
+  list.innerHTML = `<p class="hint">جاري التحميل...</p>`;
+  try {
+    const snap = await getDocs(query(collection(db, "support_tickets"), orderBy("createdAt", "desc"), limit(50)));
+    if (snap.empty) { list.innerHTML = `<div class="card"><p class="hint">لا توجد رسائل دعم.</p></div>`; return; }
+    list.innerHTML = "";
+    snap.forEach((d) => {
+      const t = d.data();
+      const open = t.status === "open";
+      const el = document.createElement("div");
+      el.className = "request-card";
+      el.innerHTML = `
+        <h3>${escapeHtml(t.name)} (@${escapeHtml(t.username)}) ${open ? "🟡" : "🟢"}</h3>
+        <div class="request-meta">${escapeHtml(fmtTs(t.createdAt))}<br>${escapeHtml(t.message)}</div>
+        ${open ? `<div class="request-actions"><button class="btn-approve">تم الحل</button></div>` : ""}`;
+      const b = el.querySelector(".btn-approve");
+      if (b) b.onclick = async () => {
+        try { await updateDoc(doc(db, "support_tickets", d.id), { status: "closed" }); loadSupport(); }
+        catch (err) { showToast("خطأ: " + err.message); }
+      };
+      list.appendChild(el);
+    });
+  } catch (err) {
+    list.innerHTML = `<p class="hint">تعذر التحميل: ${escapeHtml(err.message)}</p>`;
+  }
+}
+
+async function sendWelcomeEmail(r, tempPass) {
+  if (!EMAILJS.serviceId || !EMAILJS.templateId || !EMAILJS.publicKey) return false;
+  try {
+    const res = await fetch("https://api.emailjs.com/api/v1.0/email/send", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        service_id: EMAILJS.serviceId,
+        template_id: EMAILJS.templateId,
+        user_id: EMAILJS.publicKey,
+        template_params: {
+          to_email: r.email, to_name: r.name, username: r.requestedUsername,
+          temp_password: tempPass, app_name: "WASL | وصل"
+        }
+      })
+    });
+    if (!res.ok) {
+      const t = await res.text();
+      console.error("EmailJS error:", res.status, t);
+      showToast(`تعذر الإرسال التلقائي (${res.status}): ${t.slice(0, 100)}`);
+    }
+    return res.ok;
+  } catch (err) {
+    console.error("EmailJS error:", err);
+    showToast("تعذر الاتصال بـ EmailJS (قد يكون المتصفح يحجبه).");
+    return false;
+  }
+}
 $("btn-back-home").addEventListener("click", () => showView("view-home"));
 
 async function loadPendingRequests() {
@@ -918,12 +1160,18 @@ async function approveRequest(reqId, reqData) {
     batch.set(doc(db, "public_profiles", newUid), {
       uid: newUid, displayName: reqData.name, username: reqData.requestedUsername
     });
-    batch.update(doc(db, "join_requests", reqId), { status: "approved" });
+    batch.update(doc(db, "join_requests", reqId), { status: "approved", reviewedAt: serverTimestamp(), reviewedBy: currentUserData.displayName || "admin" });
     batch.update(doc(db, "usernames", reqData.requestedUsername), { status: "active" });
     await batch.commit();
     created = null;
 
-    showCredentialsModal(reqData, tempPass);
+    const sent = await sendWelcomeEmail(reqData, tempPass);
+    if (sent) {
+      showToast("تم قبول العضو وإرسال بيانات الدخول إلى بريده ✅");
+      updateDoc(doc(db, "join_requests", reqId), { emailStatus: "sent" }).catch(() => {});
+    } else {
+      showCredentialsModal(reqData, tempPass);
+    }
     loadPendingRequests();
   } catch (err) {
     if (created) await deleteUser(created).catch(() => {});
@@ -936,7 +1184,7 @@ async function approveRequest(reqId, reqData) {
 async function rejectRequest(reqId, reqData) {
   try {
     const batch = writeBatch(db);
-    batch.update(doc(db, "join_requests", reqId), { status: "rejected" });
+    batch.update(doc(db, "join_requests", reqId), { status: "rejected", reviewedAt: serverTimestamp(), reviewedBy: currentUserData.displayName || "admin" });
     batch.update(doc(db, "usernames", reqData.requestedUsername), { status: "rejected" });
     await batch.commit();
     showToast("تم رفض الطلب.");
