@@ -40,6 +40,26 @@ document.addEventListener("click", (e) => {
   const b = e.target.closest && e.target.closest(".admin-tab");
   if (b) switchAdminTab(b.dataset.admin);
 });
+// العد التنازلي للانطلاق (27 ديسمبر 2026 الساعة 12 ظهرًا بتوقيت القاهرة) - عدّل التاريخ من هنا
+const LAUNCH_AT = new Date("2026-12-27T12:00:00+02:00");
+function tickLaunch() {
+  const diff = LAUNCH_AT.getTime() - Date.now();
+  document.querySelectorAll(".launch-countdown").forEach((box) => {
+    if (diff <= 0) {
+      box.classList.add("done");
+      box.querySelector(".lc-title").textContent = "🚀 انطلق وصل!";
+      return;
+    }
+    const pad = (n) => String(n).padStart(2, "0");
+    box.querySelector(".lc-d").textContent = Math.floor(diff / 86400000);
+    box.querySelector(".lc-h").textContent = pad(Math.floor((diff % 86400000) / 3600000));
+    box.querySelector(".lc-m").textContent = pad(Math.floor((diff % 3600000) / 60000));
+    box.querySelector(".lc-s").textContent = pad(Math.floor((diff % 60000) / 1000));
+  });
+}
+tickLaunch();
+setInterval(tickLaunch, 1000);
+
 // إظهار أي خطأ جافاسكريبت على الشاشة للمساعدة في التشخيص
 window.addEventListener("error", (e) => showToast("خطأ في الصفحة: " + (e.message || "").slice(0, 120)));
 window.addEventListener("unhandledrejection", (e) => showToast("خطأ: " + String((e.reason && e.reason.message) || e.reason || "").slice(0, 120)));
