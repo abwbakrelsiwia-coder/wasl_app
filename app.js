@@ -8,7 +8,7 @@ import {
   collection, query, where, getDocs, orderBy, limit,
   onSnapshot, serverTimestamp, arrayUnion, arrayRemove, increment, runTransaction, writeBatch, deleteDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
+
 
 const firebaseConfig = {
   apiKey: "AIzaSyCihBRMM-m5htiKUb7eWWOvU8Za2meV3m4",
@@ -28,7 +28,7 @@ const SUPPORT_LINK = "";
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const askAI = httpsCallable(getFunctions(app, "us-central1"), "askWaslAI");
+
 
 const secondaryApp = initializeApp(firebaseConfig, "Secondary");
 const secondaryAuth = getAuth(secondaryApp);
@@ -604,30 +604,58 @@ $("form-news").addEventListener("submit", async (e) => {
   }
 });
 
-// المساعد الذكي (عبر Cloud Function)
+
+// المساعد الذكي (عبر Cloudflare Worker)
 $("form-ai").addEventListener("submit", async (e) => {
   e.preventDefault();
+
   const q = $("ai-input").value.trim();
-  if (!q || !currentUserData) return;
+  if (!q || !currentUserData || !auth.currentUser) return;
+
   $("ai-input").value = "";
   addAiBubble(q, true);
-  const pending = addAiBubble("...", false);
+
+  const pending = addAiBubble("جاري التفكير...", false);
   const btn = $("btn-ai-send");
   btn.disabled = true;
+
   aiHistory.push({ role: "user", content: q });
+
   try {
-    const res = await askAI({ messages: aiHistory.slice(-10) });
-    pending.textContent = res.data.reply;
-    aiHistory.push({ role: "assistant", content: res.data.reply });
+    const token = await auth.currentUser.getIdToken();
+
+    const res = await fetch(
+      "https://wasl-ai.abwbakrelsiwia.workers.dev/",
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${token}`
+        },
+        body: JSON.stringify({
+          messages: aiHistory.slice(-10)
+        })
+      }
+    );
+
+    const data = await res.json();
+
+    if (!res.ok || !data.reply) {
+      throw new Error(data.error || "AI request failed");
+    }
+
+    pending.textContent = data.reply;
+    aiHistory.push({ role: "assistant", content: data.reply });
+
   } catch (err) {
     aiHistory.pop();
-    pending.textContent = err.code === "functions/resource-exhausted"
-      ? "وصلت للحد اليومي من الأسئلة، جرّب غدًا."
-      : "المساعد غير متاح الآن.";
+    pending.textContent = "المساعد غير متاح الآن. حاول مرة أخرى.";
+    console.error("WASL AI:", err);
   } finally {
     btn.disabled = false;
   }
 });
+
 
 // ==================== الملف الشخصي ====================
 function cleanHandle(v) {
