@@ -1360,3 +1360,40 @@ async function ensureDailyChallenge() {
     console.error("Auto challenge error:", err);
   }
 }
+// ===== التحدي اليومي التلقائي عبر Cloudflare AI =====
+onAuthStateChanged(auth, async (user) => {
+  if (!user) return;
+  try {
+    const userSnap = await getDoc(doc(db, "users", user.uid));
+    if (!userSnap.exists() || userSnap.data().role !== "admin") return;
+
+    const todayId = "daily_" + new Date().toISOString().slice(0, 10);
+    const ref = doc(db, "challenges", todayId);
+    const snap = await getDoc(ref);
+    if (snap.exists()) return;
+
+    const token = await user.getIdToken();
+    const r = await fetch("https://wasl-ai.abwbakrelsiwia.workers.dev/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`
+      },
+      body: JSON.stringify({ mode: "challenge" })
+    });
+    const data = await r.json();
+    const c = data.challenge;
+    if (!c || !c.title) return;
+
+    await setDoc(ref, {
+      title: "⚡ " + c.title,
+      description: c.description || "",
+      points: Number(c.points) || 50,
+      participants: [],
+      createdAt: serverTimestamp()
+    });
+    if (typeof showToast === "function") showToast("🤖 نزل تحدي اليوم الجديد تلقائيًا!");
+  } catch (err) {
+    console.error("Auto challenge error:", err);
+  }
+});
