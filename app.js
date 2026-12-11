@@ -1326,3 +1326,37 @@ async function rejectRequest(reqId, reqData) {
     showToast("خطأ: " + err.message);
   }
 }
+// التحدي اليومي التلقائي عبر Cloudflare AI
+async function ensureDailyChallenge() {
+  if (!currentUserData || currentUserData.role !== "admin") return;
+  const todayId = "daily_" + new Date().toISOString().slice(0, 10);
+  const ref = doc(db, "challenges", todayId);
+  const snap = await getDoc(ref);
+  if (snap.exists()) return;
+
+  try {
+    const token = await auth.currentUser.getIdToken();
+    const r = await fetch("https://wasl-ai.abwbakrelsiwia.workers.dev/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${token}`
+      },
+      body: JSON.stringify({ mode: "challenge" })
+    });
+    const data = await r.json();
+    const c = data.challenge;
+    if (!c || !c.title) return;
+
+    await setDoc(ref, {
+      title: "⚡ " + c.title,
+      description: c.description || "",
+      points: Number(c.points) || 50,
+      participants: [],
+      createdAt: serverTimestamp()
+    });
+    showToast("🤖 نزل تحدي اليوم الجديد تلقائيًا!");
+  } catch (err) {
+    console.error("Auto challenge error:", err);
+  }
+}
