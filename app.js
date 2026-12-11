@@ -76,6 +76,7 @@ let aiHistory = [];
 
 // متغيرات الدردشة الخاصة المشفرة
 let allUsersCache = [];
+let profilesMap = {};
 let myChatsMap = {};
 let activeChatId = null;
 let activeCryptoKey = null;
@@ -307,6 +308,7 @@ function resetSessionState() {
   $("btn-admin-panel").textContent = "لوحة الإدارة";
   currentUserData = null;
   allUsersCache = [];
+  profilesMap = {};
   myChatsMap = {};
   activeChatId = null;
   activeCryptoKey = null;
@@ -460,7 +462,7 @@ function startRealtimeFeeds() {
       el.innerHTML = `
         <div class="post-header">
           <div>
-            <span class="post-author">${escapeHtml(p.authorName)}</span>
+            <span class="post-author profile-link" data-uid="${escapeHtml(p.authorUid || "")}">${escapeHtml(p.authorName)}</span>
             <span class="post-username">@${escapeHtml(p.authorUsername)}</span>
           </div>
         </div>
@@ -512,7 +514,9 @@ function startRealtimeFeeds() {
   if (unsubUsers) unsubUsers();
   unsubUsers = onSnapshot(collection(db, "public_profiles"), (snap) => {
     allUsersCache = [];
+    profilesMap = {};
     snap.forEach((d) => {
+      profilesMap[d.id] = d.data();
       if (currentUserData && d.id !== currentUserData.uid) {
         allUsersCache.push({ uid: d.id, ...d.data() });
       }
@@ -625,6 +629,86 @@ $("form-ai").addEventListener("submit", async (e) => {
   }
 });
 
+// ==================== الملف الشخصي ====================
+function cleanHandle(v) {
+  v = String(v || "").trim().replace(/^https?:\/\/(www\.)?(instagram\.com|t\.me|telegram\.me)\//i, "").replace(/^@/, "").replace(/[/?#].*$/, "");
+  return /^[A-Za-z0-9._]{1,40}$/.test(v) ? v : "";
+}
+function cleanPhone(v) {
+  let d = String(v || "").replace(/\D/g, "");
+  if (/^01\d{9}$/.test(d)) d = "20" + d.slice(1); // رقم مصري محلي -> دولي
+  return d.length >= 8 && d.length <= 15 ? d : "";
+}
+
+function openProfileEdit() {
+  if (!currentUserData) return;
+  const p = profilesMap[currentUserData.uid] || {};
+  $("profile-modal-title").textContent = "ملفي الشخصي";
+  $("pf-bio").value = p.bio || "";
+  $("pf-insta").value = cleanHandle(p.instagram);
+  $("pf-wa").value = cleanPhone(p.whatsapp);
+  $("pf-tele").value = cleanHandle(p.telegram);
+  $("profile-edit").classList.remove("hidden");
+  $("profile-view").classList.add("hidden");
+  $("profile-modal").classList.remove("hidden");
+}
+
+function showProfile(uid) {
+  if (!uid) return;
+  if (currentUserData && uid === currentUserData.uid) return openProfileEdit();
+  const p = profilesMap[uid];
+  if (!p) return showToast("الملف غير متاح.");
+  $("profile-modal-title").textContent = p.displayName || "عضو";
+  $("pv-username").textContent = p.username ? "@" + p.username : "";
+  $("pv-bio").textContent = p.bio || "";
+  const box = $("pv-links");
+  box.innerHTML = "";
+  const ig = cleanHandle(p.instagram), tg = cleanHandle(p.telegram), wa = cleanPhone(p.whatsapp);
+  [["📸 Instagram", ig && `https://instagram.com/${ig}`],
+   ["💬 WhatsApp", wa && `https://wa.me/${wa}`],
+   ["✈️ Telegram", tg && `https://t.me/${tg}`]].forEach(([label, href]) => {
+    if (!href) return;
+    const a = document.createElement("a");
+    a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer";
+    a.className = "social-link"; a.textContent = label;
+    box.appendChild(a);
+  });
+  if (!box.children.length) box.textContent = "لم يضف حسابات بعد.";
+  $("profile-edit").classList.add("hidden");
+  $("profile-view").classList.remove("hidden");
+  $("profile-modal").classList.remove("hidden");
+}
+
+document.addEventListener("click", (e) => {
+  const l = e.target.closest && e.target.closest(".profile-link");
+  if (l) showProfile(l.dataset.uid);
+});
+$("btn-profile").addEventListener("click", openProfileEdit);
+["btn-profile-close", "btn-profile-close2"].forEach((id) =>
+  $(id).addEventListener("click", () => $("profile-modal").classList.add("hidden")));
+
+$("btn-profile-save").addEventListener("click", async () => {
+  if (!currentUserData) return;
+  const rIg = $("pf-insta").value, rWa = $("pf-wa").value, rTg = $("pf-tele").value;
+  const instagram = cleanHandle(rIg), telegram = cleanHandle(rTg), whatsapp = cleanPhone(rWa);
+  if ((rIg.trim() && !instagram) || (rTg.trim() && !telegram) || (rWa.trim() && !whatsapp)) {
+    return showToast("تأكد من الصيغة: اسم مستخدم بدون مسافات، ورقم واتساب بكود الدولة.");
+  }
+  try {
+    await setDoc(doc(db, "public_profiles", currentUserData.uid), {
+      uid: currentUserData.uid,
+      displayName: currentUserData.displayName || "",
+      username: currentUserData.username || "",
+      bio: $("pf-bio").value.trim().slice(0, 160),
+      instagram, whatsapp, telegram
+    }, { merge: true });
+    $("profile-modal").classList.add("hidden");
+    showToast("تم حفظ ملفك الشخصي ✅");
+  } catch (err) {
+    showToast("تعذر الحفظ: " + err.message);
+  }
+});
+
 // الدعم السريع
 if (SUPPORT_LINK) {
   $("support-direct").href = SUPPORT_LINK;
@@ -689,7 +773,7 @@ function renderChatUsersList() {
 
     el.innerHTML = `
       <div class="chat-user-info">
-        <span class="chat-user-name">${escapeHtml(u.displayName || "عضو")}</span>
+        <span class="chat-user-name profile-link" data-uid="${escapeHtml(u.uid)}">${escapeHtml(u.displayName || "عضو")}</span>
         <span class="chat-user-handle">@${escapeHtml(u.username || "")}</span>
       </div>
       <div class="chat-user-actions">${actionsHtml}</div>
@@ -1178,7 +1262,8 @@ async function approveRequest(reqId, reqData) {
       createdAt: serverTimestamp()
     });
     batch.set(doc(db, "public_profiles", newUid), {
-      uid: newUid, displayName: reqData.name, username: reqData.requestedUsername
+      uid: newUid, displayName: reqData.name, username: reqData.requestedUsername,
+      instagram: cleanHandle(reqData.socialLinks?.instagram), telegram: cleanHandle(reqData.socialLinks?.telegram)
     });
     batch.update(doc(db, "join_requests", reqId), { status: "approved", reviewedAt: serverTimestamp(), reviewedBy: currentUserData.displayName || "admin" });
     batch.update(doc(db, "usernames", reqData.requestedUsername), { status: "active" });

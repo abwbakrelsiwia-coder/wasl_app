@@ -26,6 +26,7 @@
 
       <div class="header-side header-left">
         <div id="user-header-actions" class="hidden">
+          <button id="btn-profile" class="btn-outline">ملفي</button>
           <button id="btn-logout" class="btn-danger-outline">خروج</button>
         </div>
       </div>
@@ -44,6 +45,35 @@
           <button type="button" id="btn-support-close" class="btn-outline">إغلاق</button>
         </div>
         <a id="support-direct" class="hint hidden" target="_blank" rel="noopener">أو تواصل معنا مباشرة</a>
+      </div>
+    </div>
+
+    <div id="profile-modal" class="modal hidden">
+      <div class="modal-box">
+        <h3 id="profile-modal-title" class="section-title">ملفي الشخصي</h3>
+        <div id="profile-edit">
+          <label for="pf-bio">نبذة عنك</label>
+          <textarea id="pf-bio" rows="2" maxlength="160" placeholder="جملة قصيرة عنك"></textarea>
+          <label for="pf-insta">Instagram</label>
+          <input type="text" id="pf-insta" placeholder="username" autocomplete="off" />
+          <label for="pf-wa">WhatsApp (مع كود الدولة)</label>
+          <input type="text" id="pf-wa" placeholder="201012345678" inputmode="tel" autocomplete="off" />
+          <label for="pf-tele">Telegram</label>
+          <input type="text" id="pf-tele" placeholder="username" autocomplete="off" />
+          <p class="hint">هذه الحسابات يراها أعضاء وصل فقط.</p>
+          <div class="modal-actions">
+            <button type="button" id="btn-profile-save" class="btn-primary btn-sm" style="margin-top:0">حفظ</button>
+            <button type="button" id="btn-profile-close" class="btn-outline">إغلاق</button>
+          </div>
+        </div>
+        <div id="profile-view" class="hidden">
+          <span id="pv-username" class="hint"></span>
+          <p id="pv-bio" class="post-body" style="margin-top:8px;"></p>
+          <div id="pv-links"></div>
+          <div class="modal-actions">
+            <button type="button" id="btn-profile-close2" class="btn-outline">إغلاق</button>
+          </div>
+        </div>
       </div>
     </div>
 
@@ -278,6 +308,6 @@
     </main>
   </div>
 
-  <script type="module" src="app.js?v=7"></script>
+  <script type="module" src="app.js?v=8"></script>
 </body>
 </html>
