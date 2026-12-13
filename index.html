@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WASL | وصل</title>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=9" />
+  <link rel="stylesheet" href="style.css?v=14" />
 </head>
 <body>
   <div class="app-container">
@@ -26,7 +26,7 @@
 
       <div class="header-side header-left">
         <div id="user-header-actions" class="hidden">
-          <button id="btn-profile" class="btn-outline">ملفي</button>
+          <button id="btn-profile" class="profile-icon-btn" title="ملفي الشخصي" aria-label="ملفي الشخصي">👤</button>
           <button id="btn-logout" class="btn-danger-outline">خروج</button>
         </div>
       </div>
@@ -272,6 +272,15 @@
         </div>
       </section>
 
+      <!-- لوحة المتصدرين -->
+      <section id="home-leaderboard" class="home-section hidden">
+        <div class="card">
+          <h3 class="section-title">🏅 لوحة المتصدرين</h3>
+          <p class="hint">ترتيب الأعضاء حسب النقاط.</p>
+          <div id="leaderboard-list" class="leaderboard-list"></div>
+        </div>
+      </section>
+
       <!-- شريط التنقل السفلي -->
       <nav class="bottom-nav">
         <button class="nav-btn active" data-home-tab="posts">
@@ -281,6 +290,10 @@
         <button class="nav-btn" data-home-tab="challenges">
           <span class="nav-icon">🏆</span>
           <span>التحديات</span>
+        </button>
+        <button class="nav-btn" data-home-tab="leaderboard">
+          <span class="nav-icon">🏅</span>
+          <span>المتصدرون</span>
         </button>
         <button class="nav-btn" data-home-tab="news">
           <span class="nav-icon">📢</span>
@@ -315,22 +328,14 @@
       <div id="questions-list" class="hidden">
         <div class="card question-bank-form">
           <h3 class="section-title">بنك الأسئلة والجدولة</h3>
-          <p class="hint">اكتب السؤال وحدد موعد نشره. سيبقى «مجدول» حتى تنشره الدالة التلقائية.</p>
+          <p class="hint">جهّز السؤال الآن وحدد وقت نشره تلقائيًا.</p>
           <form id="form-question-bank">
             <input id="qb-title" type="text" placeholder="عنوان التحدي" maxlength="80" required>
             <textarea id="qb-question" rows="3" placeholder="اكتب السؤال" maxlength="400" required></textarea>
-            <div class="challenge-admin-grid">
-              <input id="qb-option-1" type="text" placeholder="الاختيار الأول" required>
-              <input id="qb-option-2" type="text" placeholder="الاختيار الثاني" required>
-              <input id="qb-option-3" type="text" placeholder="الاختيار الثالث" required>
-              <input id="qb-option-4" type="text" placeholder="الاختيار الرابع" required>
-            </div>
-            <label for="qb-correct">الإجابة الصحيحة</label>
-            <select id="qb-correct" required><option value="">اختر</option><option value="0">الأول</option><option value="1">الثاني</option><option value="2">الثالث</option><option value="3">الرابع</option></select>
-            <label for="qb-points">النقاط الأساسية</label>
-            <input id="qb-points" type="number" min="5" max="1000" value="100" required>
-            <label for="qb-publish-at">موعد النشر</label>
-            <input id="qb-publish-at" type="datetime-local" required>
+            <div class="challenge-admin-grid"><input id="qb-option-1" placeholder="الاختيار الأول" required><input id="qb-option-2" placeholder="الاختيار الثاني" required><input id="qb-option-3" placeholder="الاختيار الثالث" required><input id="qb-option-4" placeholder="الاختيار الرابع" required></div>
+            <label for="qb-correct">الإجابة الصحيحة</label><select id="qb-correct" required><option value="">اختر</option><option value="0">الأول</option><option value="1">الثاني</option><option value="2">الثالث</option><option value="3">الرابع</option></select>
+            <label for="qb-points">النقاط الأساسية</label><input id="qb-points" type="number" min="5" max="1000" value="100" required>
+            <label for="qb-publish-at">موعد النشر</label><input id="qb-publish-at" type="datetime-local" required>
             <button type="submit" class="btn-primary">جدولة السؤال</button>
           </form>
         </div>
@@ -339,6 +344,6 @@
     </main>
   </div>
 
-  <script type="module" src="app.js?v=9"></script>
+  <script type="module" src="app.js?v=14"></script>
 </body>
 </html>

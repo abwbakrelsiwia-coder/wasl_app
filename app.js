@@ -72,6 +72,7 @@ let unsubMyChats = null;
 let unsubRoomMsgs = null;
 let unsubNews = null;
 let unsubPendingCount = null;
+let unsubLeaderboard = null;
 let aiHistory = [];
 
 // متغيرات الدردشة الخاصة المشفرة
@@ -181,7 +182,7 @@ document.querySelectorAll(".nav-btn").forEach(btn => {
     document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     const tab = btn.dataset.homeTab;
-    ["posts", "challenges", "news", "chat", "ai"].forEach((t) => $("home-" + t).classList.toggle("hidden", tab !== t));
+    ["posts", "challenges", "leaderboard", "news", "chat", "ai"].forEach((t) => $("home-" + t)?.classList.toggle("hidden", tab !== t));
   });
 });
 
@@ -307,8 +308,8 @@ $("btn-forgot").addEventListener("click", async () => {
 
 // تنظيف حالة الجلسة عند الخروج
 function resetSessionState() {
-  [unsubPosts, unsubChallenges, unsubUsers, unsubMyChats, unsubRoomMsgs, unsubNews, unsubPendingCount].forEach((u) => u && u());
-  unsubPosts = unsubChallenges = unsubUsers = unsubMyChats = unsubRoomMsgs = unsubNews = unsubPendingCount = null;
+  [unsubPosts, unsubChallenges, unsubUsers, unsubMyChats, unsubRoomMsgs, unsubNews, unsubPendingCount, unsubLeaderboard].forEach((u) => u && u());
+  unsubPosts = unsubChallenges = unsubUsers = unsubMyChats = unsubRoomMsgs = unsubNews = unsubPendingCount = unsubLeaderboard = null;
   aiHistory = [];
   $("btn-admin-panel").textContent = "لوحة الإدارة";
   currentUserData = null;
@@ -329,7 +330,7 @@ function resetSessionState() {
   $("btn-record-voice").classList.remove("recording");
   $("btn-record-voice").textContent = "🎤";
   $("recording-status").classList.add("hidden");
-  ["posts-list", "challenges-list", "chat-users-list", "chat-messages", "news-list", "ai-messages"].forEach((id) => ($(id).innerHTML = ""));
+  ["posts-list", "challenges-list", "leaderboard-list", "chat-users-list", "chat-messages", "news-list", "ai-messages"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
   $("chat-room-view").classList.add("hidden");
   $("chat-users-view").classList.remove("hidden");
   $("form-login").reset();
@@ -357,7 +358,9 @@ onAuthStateChanged(auth, async (user) => {
   setDoc(doc(db, "public_profiles", user.uid), {
     uid: user.uid,
     displayName: currentUserData.displayName || "",
-    username: currentUserData.username || ""
+    username: currentUserData.username || "",
+    totalPoints: Number(currentUserData.totalPoints) || 0,
+    level: Math.floor((Number(currentUserData.totalPoints) || 0) / 100) + 1
   }, { merge: true }).catch(() => {});
 
   $("user-header-actions").classList.remove("hidden");
@@ -535,6 +538,37 @@ function addAiBubble(text, mine) {
 }
 
 function startExtraFeeds() {
+  // لوحة المتصدرين
+  if (unsubLeaderboard) unsubLeaderboard();
+  unsubLeaderboard = onSnapshot(
+    query(collection(db, "public_profiles"), orderBy("totalPoints", "desc"), limit(20)),
+    (snap) => {
+      const list = $("leaderboard-list");
+      if (snap.empty) {
+        list.innerHTML = `<p class="hint">لا توجد نقاط بعد. كن أول المتصدرين!</p>`;
+        return;
+      }
+      list.innerHTML = "";
+      const medals = ["🥇", "🥈", "🥉"];
+      let rank = 0;
+      snap.forEach((d) => {
+        rank++;
+        const p = d.data();
+        const el = document.createElement("div");
+        el.className = `leader-row ${currentUserData && d.id === currentUserData.uid ? "is-me" : ""} ${rank <= 3 ? "rank-" + rank : ""}`;
+        el.innerHTML = `
+          <div class="leader-rank">${medals[rank - 1] || rank}</div>
+          <div class="leader-person profile-link" data-uid="${escapeHtml(d.id)}">
+            <strong>${escapeHtml(p.displayName || "عضو")}</strong>
+            <small>@${escapeHtml(p.username || "")}</small>
+          </div>
+          <div class="leader-score"><strong>${Number(p.totalPoints) || 0}</strong><small>نقطة</small></div>`;
+        list.appendChild(el);
+      });
+    },
+    () => { $("leaderboard-list").textContent = "تعذر تحميل المتصدرين."; }
+  );
+
   if (!$("ai-messages").children.length) addAiBubble("أهلاً! أنا مساعد وصل 🤖 اسألني أي سؤال.", false);
 
   if (unsubNews) unsubNews();
@@ -940,19 +974,50 @@ $("form-challenge").addEventListener("submit", async (e) => {
   catch(err){ showToast("تعذر نشر التحدي: "+err.message); }
 });
 async function submitChallengeAnswer(chalId, selectedIndex, btn, card) {
-  btn.disabled=true; btn.textContent="جاري التحقق..."; const uid=currentUserData.uid;
+  btn.disabled = true; btn.textContent = "جاري التحقق...";
+  const uid = currentUserData.uid;
+  const attemptRef = doc(db, "challenges", chalId, "attempts", uid);
   try {
-    const result=await runTransaction(db,async tx=>{
-      const cr=doc(db,"challenges",chalId), ur=doc(db,"users",uid), cs=await tx.get(cr), us=await tx.get(ur);
-      if(!cs.exists()||!us.exists()) throw new Error("البيانات غير موجودة.");
-      const c=cs.data(); if((c.answeredBy||[]).includes(uid)) throw new Error("ALREADY");
-      if(selectedIndex!==Number(c.correctAnswer)) return {correct:false};
-      const pts=Number(c.points)||0,total=(Number(us.data().totalPoints)||0)+pts;
-      tx.update(cr,{answeredBy:arrayUnion(uid)});tx.update(ur,{totalPoints:increment(pts),weeklyPoints:increment(pts),level:Math.floor(total/100)+1});return {correct:true,pts,total};
+    const result = await runTransaction(db, async (tx) => {
+      const cr = doc(db, "challenges", chalId), ur = doc(db, "users", uid);
+      const cs = await tx.get(cr), us = await tx.get(ur), at = await tx.get(attemptRef);
+      if (!cs.exists() || !us.exists()) throw new Error("البيانات غير موجودة.");
+      const c = cs.data(), oldAttempt = at.exists() ? at.data() : {};
+      if (oldAttempt.completed) throw new Error("ALREADY");
+      const attempts = (Number(oldAttempt.attempts) || 0) + 1;
+      const correct = selectedIndex === Number(c.correctAnswer);
+      if (!correct) {
+        tx.set(attemptRef, { attempts, completed: false, updatedAt: serverTimestamp() }, { merge: true });
+        return { correct: false, attempts };
+      }
+      const rates = [1, .75, .5, .25];
+      const rate = rates[Math.min(attempts - 1, rates.length - 1)];
+      const maxPoints = Number(c.points) || 0;
+      const earned = Math.max(1, Math.round(maxPoints * rate));
+      const total = (Number(us.data().totalPoints) || 0) + earned;
+      tx.set(attemptRef, { attempts, completed: true, earnedPoints: earned, completedAt: serverTimestamp() }, { merge: true });
+      tx.update(cr, { answeredBy: arrayUnion(uid) });
+      tx.update(ur, { totalPoints: increment(earned), weeklyPoints: increment(earned), level: Math.floor(total / 100) + 1 });
+      return { correct: true, attempts, earned, maxPoints, total };
     });
-    if(!result.correct){btn.disabled=false;btn.textContent="حاول مرة أخرى";card.classList.add("answer-wrong");setTimeout(()=>card.classList.remove("answer-wrong"),700);return showToast("الإجابة غير صحيحة.");}
-    currentUserData.totalPoints=result.total;updateUserBanner();card.querySelectorAll("input").forEach(x=>x.disabled=true);card.classList.add("answer-correct");btn.textContent=`✅ صحيحة، +${result.pts} نقطة`;showToast(`كسبت +${result.pts} نقطة 🏆`);
-  } catch(err){if(err.message==="ALREADY"){btn.textContent="✅ تم احتساب النقاط";return showToast("تم احتساب هذا التحدي من قبل.");}btn.disabled=false;btn.textContent="تأكيد الإجابة";showToast("تعذر احتساب الإجابة: "+err.message);}
+    if (!result.correct) {
+      const nextRates = [.75, .5, .25];
+      const nextRate = nextRates[Math.min(result.attempts - 1, 2)];
+      btn.disabled = false; btn.textContent = "حاول مرة أخرى";
+      card.classList.add("answer-wrong"); setTimeout(() => card.classList.remove("answer-wrong"), 700);
+      return showToast(`إجابة غير صحيحة. المحاولة التالية بحد أقصى ${Math.round(nextRate * 100)}% من النقاط.`);
+    }
+    currentUserData.totalPoints = result.total;
+    updateUserBanner();
+    setDoc(doc(db,"public_profiles",uid), { totalPoints: result.total, level: Math.floor(result.total/100)+1 }, { merge:true }).catch(()=>{});
+    card.querySelectorAll("input").forEach(x => x.disabled = true);
+    card.classList.add("answer-correct");
+    btn.textContent = `✅ صحيحة، +${result.earned} نقطة`;
+    showToast(`إجابة صحيحة! حصلت على ${result.earned} من أصل ${result.maxPoints} نقطة 🏆`);
+  } catch (err) {
+    if (err.message === "ALREADY") { btn.textContent = "✅ تم احتساب النقاط"; return showToast("تم احتساب هذا التحدي من قبل."); }
+    btn.disabled = false; btn.textContent = "تأكيد الإجابة"; showToast("تعذر احتساب الإجابة: " + err.message);
+  }
 }
 
 // إرسال رسالة نصية مشفرة في الدردشة الخاصة
@@ -1110,47 +1175,33 @@ async function loadSupport() {
 }
 
 async function loadQuestionBank() {
-  const list = $("scheduled-questions-list");
-  if (!list) return;
-  list.innerHTML = `<p class="hint">جاري تحميل بنك الأسئلة...</p>`;
+  const list = $("scheduled-questions-list"); if (!list) return;
+  list.innerHTML = `<p class="hint">جاري التحميل...</p>`;
   try {
-    const snap = await getDocs(query(collection(db, "question_bank"), orderBy("publishAt", "asc"), limit(100)));
-    if (snap.empty) { list.innerHTML = `<p class="hint">لا توجد أسئلة في البنك حاليًا.</p>`; return; }
+    const snap = await getDocs(query(collection(db,"question_bank"), orderBy("publishAt","asc"), limit(100)));
+    if (snap.empty) { list.innerHTML = `<p class="hint">لا توجد أسئلة مجدولة.</p>`; return; }
     list.innerHTML = "";
     snap.forEach((d) => {
-      const q = d.data(), el = document.createElement("div");
-      const when = q.publishAt?.toDate ? q.publishAt.toDate().toLocaleString("ar-EG") : "-";
-      const label = q.status === "published" ? "✅ منشور" : q.status === "scheduled" ? "⏳ مجدول" : escapeHtml(q.status || "-");
-      el.className = "request-card question-bank-item";
-      el.innerHTML = `<h3>${escapeHtml(q.title || "سؤال")}</h3><div class="request-meta">${escapeHtml(q.description || "")}<br>موعد النشر: ${escapeHtml(when)}<br>${label} • ${Number(q.points)||0} نقطة</div>${q.status === "scheduled" ? `<button class="btn-reject btn-delete-qb">حذف من الجدولة</button>` : ""}`;
-      const del = el.querySelector(".btn-delete-qb");
-      if (del) del.onclick = async () => { if (!confirm("حذف هذا السؤال المجدول؟")) return; await deleteDoc(doc(db,"question_bank",d.id)); loadQuestionBank(); };
+      const q=d.data(), el=document.createElement("div");
+      const when=q.publishAt?.toDate?q.publishAt.toDate().toLocaleString("ar-EG"):"-";
+      const label=q.status==="published"?"✅ منشور":"⏳ مجدول";
+      el.className="request-card question-bank-item";
+      el.innerHTML=`<h3>${escapeHtml(q.title||"سؤال")}</h3><div class="request-meta">${escapeHtml(q.description||"")}<br>موعد النشر: ${escapeHtml(when)}<br>${label} • ${Number(q.points)||0} نقطة</div>${q.status==="scheduled"?`<button class="btn-reject btn-delete-qb">حذف من الجدولة</button>`:""}`;
+      const del=el.querySelector(".btn-delete-qb"); if(del) del.onclick=async()=>{if(!confirm("حذف السؤال المجدول؟"))return;await deleteDoc(doc(db,"question_bank",d.id));loadQuestionBank();};
       list.appendChild(el);
     });
-  } catch (err) { list.innerHTML = `<p class="challenge-error">تعذر تحميل بنك الأسئلة: ${escapeHtml(err.message || "")}</p>`; }
+  } catch(err) { list.innerHTML=`<p class="challenge-error">تعذر تحميل بنك الأسئلة: ${escapeHtml(err.message||"")}</p>`; }
 }
-
-$("form-question-bank")?.addEventListener("submit", async (e) => {
-  e.preventDefault();
-  if (!currentUserData || currentUserData.role !== "admin") return showToast("هذه العملية للإدارة فقط.");
-  const options = [1,2,3,4].map(i => $("qb-option-"+i).value.trim());
-  const rawCorrect = $("qb-correct").value;
-  const localDate = new Date($("qb-publish-at").value);
-  const points = Number($("qb-points").value);
-  if (options.some(x => !x)) return showToast("أكمل الاختيارات الأربعة.");
-  if (new Set(options.map(x => x.toLowerCase())).size !== 4) return showToast("الاختيارات يجب أن تكون مختلفة.");
-  if (rawCorrect === "") return showToast("حدد الإجابة الصحيحة.");
-  if (Number.isNaN(localDate.getTime())) return showToast("حدد موعد نشر صحيحًا.");
-  if (localDate.getTime() <= Date.now()) return showToast("موعد النشر يجب أن يكون في المستقبل.");
-  try {
-    await addDoc(collection(db,"question_bank"), {
-      title: $("qb-title").value.trim(), description: $("qb-question").value.trim(), options,
-      correctAnswer: Number(rawCorrect), points, publishAt: Timestamp.fromDate(localDate), status: "scheduled",
-      createdBy: currentUserData.uid, createdAt: serverTimestamp()
-    });
-    e.currentTarget.reset(); $("qb-points").value = "100";
-    showToast("تمت جدولة السؤال بنجاح."); loadQuestionBank();
-  } catch (err) { showToast("تعذر جدولة السؤال: " + err.message); }
+$("form-question-bank")?.addEventListener("submit", async(e)=>{
+  e.preventDefault(); if(!currentUserData||currentUserData.role!=="admin")return showToast("هذه العملية للإدارة فقط.");
+  const options=[1,2,3,4].map(i=>$("qb-option-"+i).value.trim()), rawCorrect=$("qb-correct").value;
+  const publishDate=new Date($("qb-publish-at").value), points=Number($("qb-points").value);
+  if(options.some(x=>!x))return showToast("أكمل الاختيارات الأربعة.");
+  if(new Set(options.map(x=>x.toLowerCase())).size!==4)return showToast("الاختيارات يجب أن تكون مختلفة.");
+  if(rawCorrect==="")return showToast("حدد الإجابة الصحيحة.");
+  if(Number.isNaN(publishDate.getTime())||publishDate.getTime()<=Date.now())return showToast("حدد موعد نشر في المستقبل.");
+  try { await addDoc(collection(db,"question_bank"),{title:$("qb-title").value.trim(),description:$("qb-question").value.trim(),options,correctAnswer:Number(rawCorrect),points,publishAt:Timestamp.fromDate(publishDate),status:"scheduled",createdBy:currentUserData.uid,createdAt:serverTimestamp()});e.currentTarget.reset();$("qb-points").value="100";showToast("تمت جدولة السؤال بنجاح.");loadQuestionBank(); }
+  catch(err){showToast("تعذر جدولة السؤال: "+err.message);}
 });
 
 async function sendWelcomeEmail(r, tempPass) {
