@@ -4,7 +4,7 @@ import {
   updatePassword, signOut, onAuthStateChanged, sendPasswordResetEmail, deleteUser
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, Bytes,
+  getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, Bytes, Timestamp,
   collection, query, where, getDocs, orderBy, limit,
   onSnapshot, serverTimestamp, arrayUnion, arrayRemove, increment, runTransaction, writeBatch, deleteDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
@@ -28,7 +28,11 @@ const SUPPORT_LINK = "";
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const askAI = httpsCallable(getFunctions(app, "us-central1"), "askWaslAI");
+const fns = getFunctions(app, "us-central1");
+const askAI = httpsCallable(fns, "askWaslAI");
+const submitAnswerFn = httpsCallable(fns, "submitChallengeAnswer");
+const publishNowFn = httpsCallable(fns, "publishQuestionNow");
+const secureOldFn = httpsCallable(fns, "secureOldChallenges");
 
 const secondaryApp = initializeApp(firebaseConfig, "Secondary");
 const secondaryAuth = getAuth(secondaryApp);
@@ -358,9 +362,7 @@ onAuthStateChanged(auth, async (user) => {
   setDoc(doc(db, "public_profiles", user.uid), {
     uid: user.uid,
     displayName: currentUserData.displayName || "",
-    username: currentUserData.username || "",
-    totalPoints: Number(currentUserData.totalPoints) || 0,
-    level: Math.floor((Number(currentUserData.totalPoints) || 0) / 100) + 1
+    username: currentUserData.username || ""
   }, { merge: true }).catch(() => {});
 
   $("user-header-actions").classList.remove("hidden");
@@ -970,53 +972,32 @@ $("form-challenge").addEventListener("submit", async (e) => {
   if(new Set(options.map(x=>x.toLowerCase())).size!==4) return showToast("يجب أن تكون الاختيارات مختلفة.");
   if(rawCorrect==="") return showToast("حدد الإجابة الصحيحة.");
   if(!Number.isInteger(points)||points<5||points>1000) return showToast("النقاط من 5 إلى 1000.");
-  try { await addDoc(collection(db,"challenges"),{title,description,options,correctAnswer,points,answeredBy:[],createdAt:serverTimestamp()}); e.currentTarget.reset(); showToast("تم نشر التحدي بنجاح!"); }
+  try {
+    const cRef = doc(collection(db, "challenges")), batch = writeBatch(db);
+    batch.set(cRef, { title, description, options, points, answeredBy: [], createdAt: serverTimestamp() });
+    batch.set(doc(db, "challenge_keys", cRef.id), { correctAnswer });
+    await batch.commit(); $("form-challenge").reset(); showToast("تم نشر التحدي بنجاح!"); }
   catch(err){ showToast("تعذر نشر التحدي: "+err.message); }
 });
 async function submitChallengeAnswer(chalId, selectedIndex, btn, card) {
   btn.disabled = true; btn.textContent = "جاري التحقق...";
-  const uid = currentUserData.uid;
-  const attemptRef = doc(db, "challenges", chalId, "attempts", uid);
   try {
-    const result = await runTransaction(db, async (tx) => {
-      const cr = doc(db, "challenges", chalId), ur = doc(db, "users", uid);
-      const cs = await tx.get(cr), us = await tx.get(ur), at = await tx.get(attemptRef);
-      if (!cs.exists() || !us.exists()) throw new Error("البيانات غير موجودة.");
-      const c = cs.data(), oldAttempt = at.exists() ? at.data() : {};
-      if (oldAttempt.completed) throw new Error("ALREADY");
-      const attempts = (Number(oldAttempt.attempts) || 0) + 1;
-      const correct = selectedIndex === Number(c.correctAnswer);
-      if (!correct) {
-        tx.set(attemptRef, { attempts, completed: false, updatedAt: serverTimestamp() }, { merge: true });
-        return { correct: false, attempts };
-      }
-      const rates = [1, .75, .5, .25];
-      const rate = rates[Math.min(attempts - 1, rates.length - 1)];
-      const maxPoints = Number(c.points) || 0;
-      const earned = Math.max(1, Math.round(maxPoints * rate));
-      const total = (Number(us.data().totalPoints) || 0) + earned;
-      tx.set(attemptRef, { attempts, completed: true, earnedPoints: earned, completedAt: serverTimestamp() }, { merge: true });
-      tx.update(cr, { answeredBy: arrayUnion(uid) });
-      tx.update(ur, { totalPoints: increment(earned), weeklyPoints: increment(earned), level: Math.floor(total / 100) + 1 });
-      return { correct: true, attempts, earned, maxPoints, total };
-    });
-    if (!result.correct) {
-      const nextRates = [.75, .5, .25];
-      const nextRate = nextRates[Math.min(result.attempts - 1, 2)];
+    const { data: r } = await submitAnswerFn({ challengeId: chalId, selectedIndex });
+    if (!r.correct) {
       btn.disabled = false; btn.textContent = "حاول مرة أخرى";
       card.classList.add("answer-wrong"); setTimeout(() => card.classList.remove("answer-wrong"), 700);
-      return showToast(`إجابة غير صحيحة. المحاولة التالية بحد أقصى ${Math.round(nextRate * 100)}% من النقاط.`);
+      return showToast(`إجابة غير صحيحة. المحاولة التالية بحد أقصى ${Math.round(r.nextRate * 100)}% من النقاط.`);
     }
-    currentUserData.totalPoints = result.total;
+    currentUserData.totalPoints = r.total;
     updateUserBanner();
-    setDoc(doc(db,"public_profiles",uid), { totalPoints: result.total, level: Math.floor(result.total/100)+1 }, { merge:true }).catch(()=>{});
-    card.querySelectorAll("input").forEach(x => x.disabled = true);
+    card.querySelectorAll("input").forEach((x) => (x.disabled = true));
     card.classList.add("answer-correct");
-    btn.textContent = `✅ صحيحة، +${result.earned} نقطة`;
-    showToast(`إجابة صحيحة! حصلت على ${result.earned} من أصل ${result.maxPoints} نقطة 🏆`);
+    btn.textContent = `✅ صحيحة، +${r.earned} نقطة`;
+    showToast(`إجابة صحيحة! حصلت على ${r.earned} من أصل ${r.maxPoints} نقطة 🏆`);
   } catch (err) {
-    if (err.message === "ALREADY") { btn.textContent = "✅ تم احتساب النقاط"; return showToast("تم احتساب هذا التحدي من قبل."); }
-    btn.disabled = false; btn.textContent = "تأكيد الإجابة"; showToast("تعذر احتساب الإجابة: " + err.message);
+    if (err.code === "functions/already-exists") { btn.textContent = "✅ تم احتساب النقاط"; return showToast("تم احتساب هذا التحدي من قبل."); }
+    btn.disabled = false; btn.textContent = "تأكيد الإجابة";
+    showToast("تعذر احتساب الإجابة: " + (err.message || ""));
   }
 }
 
@@ -1107,10 +1088,12 @@ function switchAdminTab(t) {
   $("history-list").classList.toggle("hidden", t !== "history");
   $("support-list").classList.toggle("hidden", t !== "support");
   $("airefs-list")?.classList.toggle("hidden", t !== "airefs");
+  $("qbank-list")?.classList.toggle("hidden", t !== "qbank");
   if (t === "pending") loadPendingRequests();
   if (t === "history") loadHistory();
   if (t === "support") loadSupport();
   if (t === "airefs") loadAiReferences();
+  if (t === "qbank") loadQuestionBank();
 }
 
 $("btn-admin-panel").addEventListener("click", () => {
@@ -1174,6 +1157,143 @@ async function loadSupport() {
   }
 }
 
+// ==================== بنك الأسئلة (توقيت القاهرة) ====================
+const CAIRO_TZ = "Africa/Cairo";
+let qbEditingId = null;
+
+function cairoParts(ms) {
+  const o = {};
+  new Intl.DateTimeFormat("en-US", { timeZone: CAIRO_TZ, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+    .formatToParts(new Date(ms)).forEach((p) => (o[p.type] = p.value));
+  return o;
+}
+function cairoOffset(ms) {
+  const o = cairoParts(ms);
+  return Date.UTC(+o.year, +o.month - 1, +o.day, +o.hour, +o.minute, +o.second) - Math.floor(ms / 1000) * 1000;
+}
+// "2026-12-27T12:00" (بتوقيت القاهرة) -> Date مطلق
+function cairoLocalToDate(str) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(str || "");
+  if (!m) return null;
+  const guess = Date.UTC(+m[1], +m[2] - 1, +m[3], +m[4], +m[5]);
+  let ms = guess - cairoOffset(guess);
+  ms = guess - cairoOffset(ms);
+  return new Date(ms);
+}
+function dateToCairoLocal(d) {
+  const o = cairoParts(d.getTime());
+  return `${o.year}-${o.month}-${o.day}T${o.hour}:${o.minute}`;
+}
+function fmtCairo(ts) {
+  return ts && ts.toDate ? ts.toDate().toLocaleString("ar-EG", { timeZone: CAIRO_TZ, dateStyle: "medium", timeStyle: "short" }) : "-";
+}
+
+function resetQbForm() {
+  qbEditingId = null;
+  $("form-qbank").reset();
+  $("btn-qb-save").textContent = "جدولة السؤال";
+  $("qb-form-title").textContent = "🏦 إضافة سؤال إلى بنك الأسئلة";
+  $("btn-qb-cancel").classList.add("hidden");
+}
+$("btn-qb-cancel")?.addEventListener("click", resetQbForm);
+
+$("form-qbank")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (!currentUserData || currentUserData.role !== "admin") return showToast("هذه العملية للإدارة فقط.");
+  const title = $("qb-title").value.trim(), description = $("qb-desc").value.trim();
+  const options = [0, 1, 2, 3].map((i) => $("qb-o" + i).value.trim());
+  const correctAnswer = Number($("qb-correct").value), points = Number($("qb-points").value);
+  const publishAt = cairoLocalToDate($("qb-publish").value);
+  if (!title || !description || options.some((x) => !x)) return showToast("أكمل العنوان والسؤال والاختيارات الأربعة.");
+  if (new Set(options.map((x) => x.toLowerCase())).size !== 4) return showToast("يجب أن تكون الاختيارات مختلفة.");
+  if (![0, 1, 2, 3].includes(correctAnswer)) return showToast("حدد الإجابة الصحيحة.");
+  if (!Number.isInteger(points) || points < 5 || points > 1000) return showToast("النقاط من 5 إلى 1000.");
+  if (!publishAt) return showToast("حدد تاريخ ووقت النشر.");
+  const btn = $("btn-qb-save");
+  btn.disabled = true;
+  try {
+    const data = { title, description, options, correctAnswer, points, publishAt: Timestamp.fromDate(publishAt) };
+    if (qbEditingId) {
+      await updateDoc(doc(db, "question_bank", qbEditingId), data);
+      showToast("تم حفظ التعديل ✅");
+    } else {
+      await addDoc(collection(db, "question_bank"), { ...data, status: "scheduled", createdAt: serverTimestamp(), createdBy: currentUserData.uid });
+      showToast("تمت جدولة السؤال ⏳");
+    }
+    resetQbForm();
+    loadQuestionBank();
+  } catch (err) {
+    showToast("تعذر الحفظ: " + err.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+async function loadQuestionBank() {
+  const list = $("qb-items");
+  if (!list) return;
+  list.innerHTML = `<p class="hint">جاري التحميل...</p>`;
+  try {
+    const snap = await getDocs(query(collection(db, "question_bank"), orderBy("publishAt", "desc"), limit(100)));
+    if (snap.empty) { list.innerHTML = `<p class="hint">لا توجد أسئلة في البنك بعد.</p>`; return; }
+    list.innerHTML = "";
+    snap.forEach((d) => {
+      const q = d.data(), scheduled = q.status === "scheduled";
+      const el = document.createElement("div");
+      el.className = "request-card";
+      el.innerHTML = `
+        <h3>${escapeHtml(q.title)}</h3>
+        <div class="request-meta">
+          ${escapeHtml(q.description)}<br>
+          موعد النشر: ${escapeHtml(fmtCairo(q.publishAt))} (توقيت القاهرة)<br>
+          النقاط: ${Number(q.points) || 0}<br>
+          الحالة: ${scheduled ? "⏳ مجدول" : "✅ منشور"}${!scheduled && q.publishedAt ? `<br>نُشر: ${escapeHtml(fmtCairo(q.publishedAt))}` : ""}
+        </div>
+        ${scheduled ? `<div class="request-actions">
+          <button class="btn-approve qb-now">نشر الآن</button>
+          <button class="btn-outline qb-edit">تعديل</button>
+          <button class="btn-reject qb-del">حذف من الجدولة</button>
+        </div>` : ""}`;
+      if (scheduled) {
+        el.querySelector(".qb-now").onclick = async (ev) => {
+          if (!confirm("نشر هذا السؤال الآن كتحدٍّ؟")) return;
+          ev.currentTarget.disabled = true;
+          try { await publishNowFn({ questionId: d.id }); showToast("تم نشر السؤال كتحدٍّ 🚀"); }
+          catch (err) { showToast(err.code === "functions/failed-precondition" ? "هذا السؤال نُشر بالفعل." : "تعذر النشر: " + (err.message || "")); }
+          loadQuestionBank();
+        };
+        el.querySelector(".qb-edit").onclick = () => {
+          qbEditingId = d.id;
+          $("qb-title").value = q.title || ""; $("qb-desc").value = q.description || "";
+          (q.options || []).forEach((o, i) => { $("qb-o" + i).value = o; });
+          $("qb-correct").value = String(q.correctAnswer); $("qb-points").value = q.points;
+          if (q.publishAt && q.publishAt.toDate) $("qb-publish").value = dateToCairoLocal(q.publishAt.toDate());
+          $("btn-qb-save").textContent = "حفظ التعديل";
+          $("qb-form-title").textContent = "✏️ تعديل سؤال مجدول";
+          $("btn-qb-cancel").classList.remove("hidden");
+          $("form-qbank").scrollIntoView({ behavior: "smooth", block: "start" });
+        };
+        el.querySelector(".qb-del").onclick = async () => {
+          if (!confirm("حذف هذا السؤال من الجدولة؟")) return;
+          try { await deleteDoc(doc(db, "question_bank", d.id)); if (qbEditingId === d.id) resetQbForm(); loadQuestionBank(); }
+          catch (err) { showToast("تعذر الحذف: " + err.message); }
+        };
+      }
+      list.appendChild(el);
+    });
+  } catch (err) {
+    list.innerHTML = `<p class="challenge-error">تعذر تحميل البنك: ${escapeHtml(err.message || "")}</p>`;
+  }
+}
+
+$("btn-secure-old")?.addEventListener("click", async (e) => {
+  if (!confirm("سيتم نقل إجابات التحديات القديمة لمكان خاص بالإدارة وتحديث بيانات المتصدرين. متابعة؟")) return;
+  const b = e.currentTarget; b.disabled = true;
+  try { const { data } = await secureOldFn(); showToast(`تم تأمين ${data.moved} تحدٍّ وتحديث ${data.synced} ملف ✅`); }
+  catch (err) { showToast("تعذر التنفيذ: " + (err.message || "")); }
+  finally { b.disabled = false; }
+});
+
 async function loadAiReferences() {
   const list = $("ai-references-items"); if (!list) return;
   list.innerHTML = `<p class="hint">جاري تحميل المراجع...</p>`;
@@ -1184,26 +1304,47 @@ async function loadAiReferences() {
     snap.forEach((d)=>{
       const r=d.data(), el=document.createElement("div"); el.className="request-card ai-reference-card";
       const size = Number(r.size)||0;
-      el.innerHTML=`<h3>📄 ${escapeHtml(r.title||r.fileName||"مرجع")}</h3><div class="request-meta">${escapeHtml(r.fileName||"")}<br>التصنيف: ${escapeHtml(r.category||"-")} • ${(size/1024).toFixed(1)} KB<br>الحالة: ${r.status==="ready"?"✅ محفوظ":"⏳ جاري التجهيز"}</div><div class="request-actions"><button class="btn-reject btn-delete-ai-ref">حذف</button></div>`;
+      el.innerHTML=`<h3>📄 ${escapeHtml(r.title||r.fileName||"مرجع")}</h3><div class="request-meta">${escapeHtml(r.fileName||"")}<br>التصنيف: ${escapeHtml(r.category||"-")} • ${size.toLocaleString("ar-EG")} حرف<br>الحالة: ${r.text?"✅ جاهز للـ AI":"⚠️ بدون نص (لن يستخدمه AI)"}</div><div class="request-actions"><button class="btn-reject btn-delete-ai-ref">حذف</button></div>`;
       el.querySelector(".btn-delete-ai-ref").onclick=async()=>{if(!confirm("حذف هذا المرجع؟"))return;await deleteDoc(doc(db,"ai_references",d.id));loadAiReferences();};
       list.appendChild(el);
     });
   } catch(err) { list.innerHTML=`<p class="challenge-error">تعذر تحميل المراجع: ${escapeHtml(err.message||"")}</p>`; }
 }
 
-$("form-ai-reference")?.addEventListener("submit", async(e)=>{
-  e.preventDefault(); if(!currentUserData||currentUserData.role!=="admin")return showToast("هذه العملية للإدارة فقط.");
-  const file=$("ai-ref-file").files[0]; if(!file)return showToast("اختر ملفًا أولًا.");
-  const allowed=["application/pdf","text/plain","text/markdown","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
-  if(!allowed.includes(file.type) && !/\.(pdf|txt|md|doc|docx)$/i.test(file.name)) return showToast("نوع الملف غير مدعوم.");
-  if(file.size>700*1024) return showToast("حاليًا الحد الأقصى 700KB للملف. الملفات الأكبر سنربطها بالتخزين والفهرسة في مرحلة الـBackend.");
-  const btn=$("btn-upload-ai-ref");btn.disabled=true;btn.textContent="جاري الرفع...";
+$("form-ai-reference")?.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.currentTarget;
+  if (!currentUserData || currentUserData.role !== "admin") return showToast("هذه العملية للإدارة فقط.");
+  const file = $("ai-ref-file").files[0];
+  let text = $("ai-ref-text").value.trim();
+  if (file) {
+    if (!/\.(txt|md)$/i.test(file.name)) return showToast("المدعوم حاليًا: ملفات txt وmd. لملفات PDF أو Word انسخ النص والصقه في الخانة.");
+    if (file.size > 300 * 1024) return showToast("الحد الأقصى للملف 300KB.");
+    text = ((await file.text()).trim() + "\n" + text).trim();
+  }
+  if (!text) return showToast("ارفع ملفًا نصيًا أو الصق النص.");
+  if (text.length > 100000) return showToast("النص طويل جدًا (الحد 100 ألف حرف). قسّمه إلى عدة مراجع.");
+  const btn = $("btn-upload-ai-ref");
+  btn.disabled = true; btn.textContent = "جاري الحفظ...";
   try {
-    const raw=new Uint8Array(await file.arrayBuffer());
-    await addDoc(collection(db,"ai_references"),{title:$("ai-ref-title").value.trim(),category:$("ai-ref-category").value.trim(),fileName:file.name,mimeType:file.type||"application/octet-stream",size:file.size,fileData:Bytes.fromUint8Array(raw),status:"ready",uploadedBy:currentUserData.uid,createdAt:serverTimestamp()});
-    e.currentTarget.reset();showToast("تم رفع المرجع وحفظه.");loadAiReferences();
-  } catch(err){showToast("تعذر رفع المرجع: "+err.message);}
-  finally{btn.disabled=false;btn.textContent="رفع المرجع";}
+    await addDoc(collection(db, "ai_references"), {
+      title: $("ai-ref-title").value.trim(),
+      category: $("ai-ref-category").value.trim(),
+      fileName: file ? file.name : "نص ملصوق",
+      size: text.length,
+      text,
+      status: "ready",
+      uploadedBy: currentUserData.uid,
+      createdAt: serverTimestamp()
+    });
+    form.reset();
+    showToast("تم حفظ المرجع، وصل AI سيعتمد عليه ✅");
+    loadAiReferences();
+  } catch (err) {
+    showToast("تعذر حفظ المرجع: " + err.message);
+  } finally {
+    btn.disabled = false; btn.textContent = "رفع المرجع";
+  }
 });
 
 async function sendWelcomeEmail(r, tempPass) {
@@ -1331,7 +1472,8 @@ async function approveRequest(reqId, reqData) {
     });
     batch.set(doc(db, "public_profiles", newUid), {
       uid: newUid, displayName: reqData.name, username: reqData.requestedUsername,
-      instagram: cleanHandle(reqData.socialLinks?.instagram), telegram: cleanHandle(reqData.socialLinks?.telegram)
+      instagram: cleanHandle(reqData.socialLinks?.instagram), telegram: cleanHandle(reqData.socialLinks?.telegram),
+      totalPoints: 0, level: 1
     });
     batch.update(doc(db, "join_requests", reqId), { status: "approved", reviewedAt: serverTimestamp(), reviewedBy: currentUserData.displayName || "admin" });
     batch.update(doc(db, "usernames", reqData.requestedUsername), { status: "active" });

@@ -321,22 +321,58 @@
         <button type="button" class="admin-tab" data-admin="history">السجل</button>
         <button type="button" class="admin-tab" data-admin="support">الدعم</button>
         <button type="button" class="admin-tab" data-admin="airefs">مراجع AI</button>
+        <button type="button" class="admin-tab" data-admin="qbank">بنك الأسئلة</button>
       </div>
       <div id="requests-list"></div>
       <div id="history-list" class="hidden"></div>
       <div id="support-list" class="hidden"></div>
+      <div id="qbank-list" class="hidden">
+        <div class="card">
+          <h3 id="qb-form-title" class="section-title">🏦 إضافة سؤال إلى بنك الأسئلة</h3>
+          <form id="form-qbank">
+            <label for="qb-title">عنوان التحدي</label>
+            <input type="text" id="qb-title" maxlength="100" required />
+            <label for="qb-desc">نص السؤال</label>
+            <textarea id="qb-desc" rows="3" maxlength="600" required></textarea>
+            <div class="challenge-admin-grid">
+              <input type="text" id="qb-o0" placeholder="الاختيار الأول" maxlength="150" required>
+              <input type="text" id="qb-o1" placeholder="الاختيار الثاني" maxlength="150" required>
+              <input type="text" id="qb-o2" placeholder="الاختيار الثالث" maxlength="150" required>
+              <input type="text" id="qb-o3" placeholder="الاختيار الرابع" maxlength="150" required>
+            </div>
+            <label for="qb-correct">الإجابة الصحيحة</label>
+            <select id="qb-correct" required>
+              <option value="0">الاختيار الأول</option><option value="1">الاختيار الثاني</option>
+              <option value="2">الاختيار الثالث</option><option value="3">الاختيار الرابع</option>
+            </select>
+            <label for="qb-points">النقاط الأساسية</label>
+            <input type="number" id="qb-points" min="5" max="1000" placeholder="مثال: 100" required />
+            <label for="qb-publish">تاريخ ووقت النشر (بتوقيت القاهرة)</label>
+            <input type="datetime-local" id="qb-publish" required />
+            <button type="submit" id="btn-qb-save" class="btn-primary">جدولة السؤال</button>
+            <button type="button" id="btn-qb-cancel" class="btn-outline hidden" style="width:100%;margin-top:8px">إلغاء التعديل</button>
+          </form>
+        </div>
+        <div class="card"><h3 class="section-title">أسئلة البنك</h3><div id="qb-items" class="feed-list"></div></div>
+        <div class="card">
+          <button type="button" id="btn-secure-old" class="btn-outline">🔐 تأمين التحديات القديمة (مرة واحدة)</button>
+          <p class="hint">ينقل إجابات التحديات القديمة بعيدًا عن متناول الأعضاء ويحدّث بيانات المتصدرين.</p>
+        </div>
+      </div>
       <div id="airefs-list" class="hidden">
         <div class="card ai-ref-panel">
           <h3 class="section-title">📚 مراجع وصل AI</h3>
-          <p class="hint">ارفع ملفات المرجع هنا. في المرحلة التالية سيتم ربط الملفات المرفوعة بمحرك البحث الخاص بوصل AI.</p>
+          <p class="hint">وصل AI يجيب اعتمادًا على المراجع التي تضيفها هنا فقط. أضف معلومات أو أسئلة وأجوبة، وكل ما تضيفه يستخدمه المساعد.</p>
           <form id="form-ai-reference">
             <label for="ai-ref-title">اسم المرجع</label>
             <input id="ai-ref-title" type="text" maxlength="100" placeholder="مثال: دليل مجتمع وصل" required>
             <label for="ai-ref-category">التصنيف</label>
             <input id="ai-ref-category" type="text" maxlength="60" placeholder="مثال: عن وصل / اللوائح / التعليم" required>
             <label for="ai-ref-file">الملف</label>
-            <input id="ai-ref-file" type="file" accept=".pdf,.txt,.md,.doc,.docx,application/pdf,text/plain" required>
-            <p class="hint">هذه اللوحة تحفظ الملف وبياناته كمرجع للإدارة. ربط محتوى الملفات بإجابات AI يحتاج Backend للفهرسة والبحث.</p>
+            <input id="ai-ref-file" type="file" accept=".txt,.md,text/plain,text/markdown">
+            <label for="ai-ref-text">أو الصق النص هنا (معلومات، أسئلة وأجوبة...)</label>
+            <textarea id="ai-ref-text" rows="6" placeholder="مثال:&#10;س: ما هو وصل؟&#10;ج: مجتمع خاص للتحديات والمعرفة والتواصل."></textarea>
+            <p class="hint">المدعوم: ملفات txt/md أو نص ملصوق. لملفات PDF أو Word انسخ محتواها والصقه.</p>
             <button id="btn-upload-ai-ref" type="submit" class="btn-primary">رفع المرجع</button>
           </form>
         </div>
@@ -345,6 +381,6 @@
     </main>
   </div>
 
-  <script type="module" src="app.js?v=15"></script>
+  <script type="module" src="app.js?v=17"></script>
 </body>
 </html>

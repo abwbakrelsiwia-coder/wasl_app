@@ -589,3 +589,9 @@ input:focus, textarea:focus, select:focus { border-color: var(--gold); }
 
 /* مراجع وصل AI */
 .ai-ref-panel input{margin-top:7px}.ai-reference-card{border-inline-start:4px solid #8b5cf6}.ai-reference-card h3{display:flex;gap:6px;align-items:center}#airefs-list>.card{margin-bottom:14px}@media(max-width:560px){#view-admin .tabs{overflow-x:auto}.admin-tab{min-width:92px}}
+
+/* بنك الأسئلة */
+.tabs { flex-wrap: wrap; }
+.admin-tab { flex: 1 1 30%; }
+#qbank-list .request-actions { flex-wrap: wrap; }
+#qbank-list .request-actions button { min-width: 90px; }
