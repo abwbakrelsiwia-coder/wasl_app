@@ -4,9 +4,9 @@ import {
   updatePassword, signOut, onAuthStateChanged, sendPasswordResetEmail, deleteUser
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, setDoc, addDoc, updateDoc,
+  getFirestore, doc, getDoc, setDoc, addDoc, updateDoc, Bytes,
   collection, query, where, getDocs, orderBy, limit,
-  onSnapshot, serverTimestamp, Timestamp, arrayUnion, arrayRemove, increment, runTransaction, writeBatch, deleteDoc
+  onSnapshot, serverTimestamp, arrayUnion, arrayRemove, increment, runTransaction, writeBatch, deleteDoc
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { getFunctions, httpsCallable } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-functions.js";
 
@@ -1105,12 +1105,12 @@ function switchAdminTab(t) {
   document.querySelectorAll(".admin-tab").forEach((b) => b.classList.toggle("active", b.dataset.admin === t));
   $("requests-list").classList.toggle("hidden", t !== "pending");
   $("history-list").classList.toggle("hidden", t !== "history");
-  $("support-list")?.classList.toggle("hidden", t !== "support");
-  $("questions-list")?.classList.toggle("hidden", t !== "questions");
+  $("support-list").classList.toggle("hidden", t !== "support");
+  $("airefs-list")?.classList.toggle("hidden", t !== "airefs");
   if (t === "pending") loadPendingRequests();
   if (t === "history") loadHistory();
   if (t === "support") loadSupport();
-  if (t === "questions") loadQuestionBank();
+  if (t === "airefs") loadAiReferences();
 }
 
 $("btn-admin-panel").addEventListener("click", () => {
@@ -1174,34 +1174,36 @@ async function loadSupport() {
   }
 }
 
-async function loadQuestionBank() {
-  const list = $("scheduled-questions-list"); if (!list) return;
-  list.innerHTML = `<p class="hint">جاري التحميل...</p>`;
+async function loadAiReferences() {
+  const list = $("ai-references-items"); if (!list) return;
+  list.innerHTML = `<p class="hint">جاري تحميل المراجع...</p>`;
   try {
-    const snap = await getDocs(query(collection(db,"question_bank"), orderBy("publishAt","asc"), limit(100)));
-    if (snap.empty) { list.innerHTML = `<p class="hint">لا توجد أسئلة مجدولة.</p>`; return; }
+    const snap = await getDocs(query(collection(db,"ai_references"), orderBy("createdAt","desc"), limit(50)));
+    if (snap.empty) { list.innerHTML = `<p class="hint">لم ترفع أي مراجع بعد.</p>`; return; }
     list.innerHTML = "";
-    snap.forEach((d) => {
-      const q=d.data(), el=document.createElement("div");
-      const when=q.publishAt?.toDate?q.publishAt.toDate().toLocaleString("ar-EG"):"-";
-      const label=q.status==="published"?"✅ منشور":"⏳ مجدول";
-      el.className="request-card question-bank-item";
-      el.innerHTML=`<h3>${escapeHtml(q.title||"سؤال")}</h3><div class="request-meta">${escapeHtml(q.description||"")}<br>موعد النشر: ${escapeHtml(when)}<br>${label} • ${Number(q.points)||0} نقطة</div>${q.status==="scheduled"?`<button class="btn-reject btn-delete-qb">حذف من الجدولة</button>`:""}`;
-      const del=el.querySelector(".btn-delete-qb"); if(del) del.onclick=async()=>{if(!confirm("حذف السؤال المجدول؟"))return;await deleteDoc(doc(db,"question_bank",d.id));loadQuestionBank();};
+    snap.forEach((d)=>{
+      const r=d.data(), el=document.createElement("div"); el.className="request-card ai-reference-card";
+      const size = Number(r.size)||0;
+      el.innerHTML=`<h3>📄 ${escapeHtml(r.title||r.fileName||"مرجع")}</h3><div class="request-meta">${escapeHtml(r.fileName||"")}<br>التصنيف: ${escapeHtml(r.category||"-")} • ${(size/1024).toFixed(1)} KB<br>الحالة: ${r.status==="ready"?"✅ محفوظ":"⏳ جاري التجهيز"}</div><div class="request-actions"><button class="btn-reject btn-delete-ai-ref">حذف</button></div>`;
+      el.querySelector(".btn-delete-ai-ref").onclick=async()=>{if(!confirm("حذف هذا المرجع؟"))return;await deleteDoc(doc(db,"ai_references",d.id));loadAiReferences();};
       list.appendChild(el);
     });
-  } catch(err) { list.innerHTML=`<p class="challenge-error">تعذر تحميل بنك الأسئلة: ${escapeHtml(err.message||"")}</p>`; }
+  } catch(err) { list.innerHTML=`<p class="challenge-error">تعذر تحميل المراجع: ${escapeHtml(err.message||"")}</p>`; }
 }
-$("form-question-bank")?.addEventListener("submit", async(e)=>{
+
+$("form-ai-reference")?.addEventListener("submit", async(e)=>{
   e.preventDefault(); if(!currentUserData||currentUserData.role!=="admin")return showToast("هذه العملية للإدارة فقط.");
-  const options=[1,2,3,4].map(i=>$("qb-option-"+i).value.trim()), rawCorrect=$("qb-correct").value;
-  const publishDate=new Date($("qb-publish-at").value), points=Number($("qb-points").value);
-  if(options.some(x=>!x))return showToast("أكمل الاختيارات الأربعة.");
-  if(new Set(options.map(x=>x.toLowerCase())).size!==4)return showToast("الاختيارات يجب أن تكون مختلفة.");
-  if(rawCorrect==="")return showToast("حدد الإجابة الصحيحة.");
-  if(Number.isNaN(publishDate.getTime())||publishDate.getTime()<=Date.now())return showToast("حدد موعد نشر في المستقبل.");
-  try { await addDoc(collection(db,"question_bank"),{title:$("qb-title").value.trim(),description:$("qb-question").value.trim(),options,correctAnswer:Number(rawCorrect),points,publishAt:Timestamp.fromDate(publishDate),status:"scheduled",createdBy:currentUserData.uid,createdAt:serverTimestamp()});e.currentTarget.reset();$("qb-points").value="100";showToast("تمت جدولة السؤال بنجاح.");loadQuestionBank(); }
-  catch(err){showToast("تعذر جدولة السؤال: "+err.message);}
+  const file=$("ai-ref-file").files[0]; if(!file)return showToast("اختر ملفًا أولًا.");
+  const allowed=["application/pdf","text/plain","text/markdown","application/msword","application/vnd.openxmlformats-officedocument.wordprocessingml.document"];
+  if(!allowed.includes(file.type) && !/\.(pdf|txt|md|doc|docx)$/i.test(file.name)) return showToast("نوع الملف غير مدعوم.");
+  if(file.size>700*1024) return showToast("حاليًا الحد الأقصى 700KB للملف. الملفات الأكبر سنربطها بالتخزين والفهرسة في مرحلة الـBackend.");
+  const btn=$("btn-upload-ai-ref");btn.disabled=true;btn.textContent="جاري الرفع...";
+  try {
+    const raw=new Uint8Array(await file.arrayBuffer());
+    await addDoc(collection(db,"ai_references"),{title:$("ai-ref-title").value.trim(),category:$("ai-ref-category").value.trim(),fileName:file.name,mimeType:file.type||"application/octet-stream",size:file.size,fileData:Bytes.fromUint8Array(raw),status:"ready",uploadedBy:currentUserData.uid,createdAt:serverTimestamp()});
+    e.currentTarget.reset();showToast("تم رفع المرجع وحفظه.");loadAiReferences();
+  } catch(err){showToast("تعذر رفع المرجع: "+err.message);}
+  finally{btn.disabled=false;btn.textContent="رفع المرجع";}
 });
 
 async function sendWelcomeEmail(r, tempPass) {

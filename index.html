@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WASL | وصل</title>
   <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="style.css?v=14" />
+  <link rel="stylesheet" href="style.css?v=15" />
 </head>
 <body>
   <div class="app-container">
@@ -320,30 +320,31 @@
         <button type="button" class="admin-tab active" data-admin="pending">المعلقة</button>
         <button type="button" class="admin-tab" data-admin="history">السجل</button>
         <button type="button" class="admin-tab" data-admin="support">الدعم</button>
-        <button type="button" class="admin-tab" data-admin="questions">بنك الأسئلة</button>
+        <button type="button" class="admin-tab" data-admin="airefs">مراجع AI</button>
       </div>
       <div id="requests-list"></div>
       <div id="history-list" class="hidden"></div>
       <div id="support-list" class="hidden"></div>
-      <div id="questions-list" class="hidden">
-        <div class="card question-bank-form">
-          <h3 class="section-title">بنك الأسئلة والجدولة</h3>
-          <p class="hint">جهّز السؤال الآن وحدد وقت نشره تلقائيًا.</p>
-          <form id="form-question-bank">
-            <input id="qb-title" type="text" placeholder="عنوان التحدي" maxlength="80" required>
-            <textarea id="qb-question" rows="3" placeholder="اكتب السؤال" maxlength="400" required></textarea>
-            <div class="challenge-admin-grid"><input id="qb-option-1" placeholder="الاختيار الأول" required><input id="qb-option-2" placeholder="الاختيار الثاني" required><input id="qb-option-3" placeholder="الاختيار الثالث" required><input id="qb-option-4" placeholder="الاختيار الرابع" required></div>
-            <label for="qb-correct">الإجابة الصحيحة</label><select id="qb-correct" required><option value="">اختر</option><option value="0">الأول</option><option value="1">الثاني</option><option value="2">الثالث</option><option value="3">الرابع</option></select>
-            <label for="qb-points">النقاط الأساسية</label><input id="qb-points" type="number" min="5" max="1000" value="100" required>
-            <label for="qb-publish-at">موعد النشر</label><input id="qb-publish-at" type="datetime-local" required>
-            <button type="submit" class="btn-primary">جدولة السؤال</button>
+      <div id="airefs-list" class="hidden">
+        <div class="card ai-ref-panel">
+          <h3 class="section-title">📚 مراجع وصل AI</h3>
+          <p class="hint">ارفع ملفات المرجع هنا. في المرحلة التالية سيتم ربط الملفات المرفوعة بمحرك البحث الخاص بوصل AI.</p>
+          <form id="form-ai-reference">
+            <label for="ai-ref-title">اسم المرجع</label>
+            <input id="ai-ref-title" type="text" maxlength="100" placeholder="مثال: دليل مجتمع وصل" required>
+            <label for="ai-ref-category">التصنيف</label>
+            <input id="ai-ref-category" type="text" maxlength="60" placeholder="مثال: عن وصل / اللوائح / التعليم" required>
+            <label for="ai-ref-file">الملف</label>
+            <input id="ai-ref-file" type="file" accept=".pdf,.txt,.md,.doc,.docx,application/pdf,text/plain" required>
+            <p class="hint">هذه اللوحة تحفظ الملف وبياناته كمرجع للإدارة. ربط محتوى الملفات بإجابات AI يحتاج Backend للفهرسة والبحث.</p>
+            <button id="btn-upload-ai-ref" type="submit" class="btn-primary">رفع المرجع</button>
           </form>
         </div>
-        <div class="card"><h3 class="section-title">الأسئلة المجدولة</h3><div id="scheduled-questions-list" class="feed-list"></div></div>
+        <div class="card"><h3 class="section-title">المراجع المرفوعة</h3><div id="ai-references-items" class="feed-list"></div></div>
       </div>
     </main>
   </div>
 
-  <script type="module" src="app.js?v=14"></script>
+  <script type="module" src="app.js?v=15"></script>
 </body>
 </html>
