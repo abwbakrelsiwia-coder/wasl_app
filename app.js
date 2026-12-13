@@ -182,7 +182,7 @@ document.querySelectorAll(".nav-btn").forEach(btn => {
     document.querySelectorAll(".nav-btn").forEach(b => b.classList.remove("active"));
     btn.classList.add("active");
     const tab = btn.dataset.homeTab;
-    ["posts", "challenges", "leaderboard", "news", "chat", "ai"].forEach((t) => $("home-" + t).classList.toggle("hidden", tab !== t));
+    ["posts", "challenges", "leaderboard", "news", "chat", "ai"].forEach((t) => $("home-" + t)?.classList.toggle("hidden", tab !== t));
   });
 });
 
@@ -330,7 +330,7 @@ function resetSessionState() {
   $("btn-record-voice").classList.remove("recording");
   $("btn-record-voice").textContent = "🎤";
   $("recording-status").classList.add("hidden");
-  ["posts-list", "challenges-list", "leaderboard-list", "chat-users-list", "chat-messages", "news-list", "ai-messages"].forEach((id) => ($(id).innerHTML = ""));
+  ["posts-list", "challenges-list", "leaderboard-list", "chat-users-list", "chat-messages", "news-list", "ai-messages"].forEach((id) => { const el = $(id); if (el) el.innerHTML = ""; });
   $("chat-room-view").classList.add("hidden");
   $("chat-users-view").classList.remove("hidden");
   $("form-login").reset();
@@ -538,6 +538,37 @@ function addAiBubble(text, mine) {
 }
 
 function startExtraFeeds() {
+  // لوحة المتصدرين
+  if (unsubLeaderboard) unsubLeaderboard();
+  unsubLeaderboard = onSnapshot(
+    query(collection(db, "public_profiles"), orderBy("totalPoints", "desc"), limit(20)),
+    (snap) => {
+      const list = $("leaderboard-list");
+      if (snap.empty) {
+        list.innerHTML = `<p class="hint">لا توجد نقاط بعد. كن أول المتصدرين!</p>`;
+        return;
+      }
+      list.innerHTML = "";
+      const medals = ["🥇", "🥈", "🥉"];
+      let rank = 0;
+      snap.forEach((d) => {
+        rank++;
+        const p = d.data();
+        const el = document.createElement("div");
+        el.className = `leader-row ${currentUserData && d.id === currentUserData.uid ? "is-me" : ""} ${rank <= 3 ? "rank-" + rank : ""}`;
+        el.innerHTML = `
+          <div class="leader-rank">${medals[rank - 1] || rank}</div>
+          <div class="leader-person profile-link" data-uid="${escapeHtml(d.id)}">
+            <strong>${escapeHtml(p.displayName || "عضو")}</strong>
+            <small>@${escapeHtml(p.username || "")}</small>
+          </div>
+          <div class="leader-score"><strong>${Number(p.totalPoints) || 0}</strong><small>نقطة</small></div>`;
+        list.appendChild(el);
+      });
+    },
+    () => { $("leaderboard-list").textContent = "تعذر تحميل المتصدرين."; }
+  );
+
   if (!$("ai-messages").children.length) addAiBubble("أهلاً! أنا مساعد وصل 🤖 اسألني أي سؤال.", false);
 
   if (unsubNews) unsubNews();
